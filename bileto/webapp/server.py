@@ -69,8 +69,8 @@ LEGAL_DIR = Path(__file__).resolve().parent.parent / "legal"
 LEGAL_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} — Bileto</title>
 <style>
-:root {{ color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #6e6e73; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --fg: #f2f2f2; --bg: #111; --muted: #a1a1a6; }} }}
+:root {{ color-scheme: light dark; --fg: #0e0f13; --bg: #fff; --muted: #646b7a; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --fg: #f4f5f7; --bg: #0e0f13; --muted: #9aa0ad; }} }}
 body {{ margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }}
 main {{ max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; overflow-wrap: anywhere; }}
 h1 {{ font-size: 24px; line-height: 1.25; }} h2 {{ font-size: 18px; margin-top: 28px; }}
