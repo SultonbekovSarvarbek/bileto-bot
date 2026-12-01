@@ -249,8 +249,6 @@ async def render_card(ctx: Ctx, listing: dict, back: str = "") -> tuple[str, Inl
         extra = [ctx.t("admin.card.fee_unpaid", fee=fmt_money(listing["fee_amount"]))]
     else:
         extra = [ctx.t("admin.card.fee_free")]
-    if listing["terms_accepted_at"]:
-        extra.append(ctx.t("admin.card.terms", date=fmt_dt(listing["terms_accepted_at"])))
     if listing["reject_reason"] and listing["status"] == LS.REJECTED:
         extra.append(ctx.t("admin.card.reason", reason=esc(listing["reject_reason"])))
     if listing["status"] == LS.SOLD and listing["sale_reported_at"]:

@@ -123,19 +123,13 @@ def preview_text(ctx: Ctx, data: dict, fee: int = 0) -> str:
         ctx.t("sell.contacts_public"),
         ctx.t("sell.fee_note_manual" if ctx.cfg.fee_manual else "sell.fee_note", fee=fmt_money(fee)) if fee else "",
     ]
-    if data.get("mode") != "edit":  # a new listing: what the tick under the preview is about, with the documents
-        parts.append(ctx.t("sell.accept_note") + legal_links(ctx))
     return "\n\n".join(p for p in parts if p)
 
 
 def preview_kb(ctx: Ctx, data: dict) -> InlineKeyboardMarkup:
     negotiable = bool((data.get("draft") or {}).get("price_negotiable"))
-    accept = None
-    if data.get("mode") != "edit":  # a new listing: the seller ticks the offer and the commission first
-        accept = [btn(ctx.t("sell.accept_on" if data.get("terms_ok") else "sell.accept_off"), SellCb(action="accept"))]
     return kb(
         [btn(ctx.t("sell.negotiable_on" if negotiable else "sell.negotiable_off"), SellCb(action="negotiable"))],
-        accept,
         [btn(ctx.t("sell.send"), SellCb(action="send"))],  # always «to moderation»: the fee is paid on the next screen
         [btn(ctx.t("sell.edit"), SellCb(action="edit")), btn(ctx.t("sell.cancel"), SellCb(action="cancel"))],
     )
@@ -316,14 +310,6 @@ async def on_negotiable(call: CallbackQuery, state: FSMContext, ctx: Ctx) -> Non
     await _redraw_preview(call, state, ctx)
 
 
-@router.callback_query(SellForm.preview, SellCb.filter(F.action == "accept"))
-async def on_accept(call: CallbackQuery, state: FSMContext, ctx: Ctx) -> None:
-    """The tick «I accept the offer and the commission of a safe deal»: a new listing is not sent without it."""
-    data = await state.get_data()
-    await state.update_data(terms_ok=not data.get("terms_ok"))
-    await _redraw_preview(call, state, ctx)
-
-
 @router.callback_query(SellForm.preview, SellCb.filter(F.action == "edit"))
 async def on_edit(call: CallbackQuery, state: FSMContext, ctx: Ctx) -> None:
     await state.set_state(SellForm.choose)
@@ -358,9 +344,6 @@ async def on_to_preview(call: CallbackQuery, state: FSMContext, ctx: Ctx) -> Non
 async def on_send(call: CallbackQuery, state: FSMContext, ctx: Ctx, notifier: Notifier) -> None:
     data = await state.get_data()
     draft = dict(data.get("draft") or {})
-    if data.get("mode") != "edit" and not data.get("terms_ok"):
-        await call.answer(ctx.t("sell.accept_need"), show_alert=True)
-        return
     fee = ctx.cfg.listing_fee if ctx.cfg.fee_enabled else 0
     try:
         if data.get("mode") == "edit":
@@ -368,7 +351,7 @@ async def on_send(call: CallbackQuery, state: FSMContext, ctx: Ctx, notifier: No
             await ctx.repo.update_listing_by_seller(listing_id, ctx.user_id, ctx.lang, draft)
             done_key, admin_key = "sell.resent", "admin.n.edited_listing"
         else:
-            listing_id = await ctx.repo.create_listing(ctx.user_id, ctx.lang, draft, fee=fee, accepted=True)
+            listing_id = await ctx.repo.create_listing(ctx.user_id, ctx.lang, draft, fee=fee)
             done_key, admin_key = "sell.sent", "admin.n.new_listing"
     except RepoError as e:
         await call.answer()

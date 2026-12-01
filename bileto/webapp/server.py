@@ -546,10 +546,8 @@ class WebApp:
         ctx = request[CTX]
         body = await self._json(request)
         draft = self._draft(ctx, body)
-        if body.get("accept") is not True:  # the tick «I accept the offer and the commission of a safe deal»
-            raise ApiError(400, "accept", ctx.t("app.err.accept"), "accept")
         fee = self.cfg.listing_fee if self.cfg.fee_enabled else 0
-        listing_id = await self.repo.create_listing(ctx.user_id, ctx.lang, draft, fee=fee, accepted=True)
+        listing_id = await self.repo.create_listing(ctx.user_id, ctx.lang, draft, fee=fee)
         await self.repo.save_contact(ctx.user_id, draft["seller_name"], draft["seller_phone"])
         listing = await self.repo.get_listing(listing_id)
         if listing["status"] == LS.UNPAID:  # the admins hear about it once it is paid

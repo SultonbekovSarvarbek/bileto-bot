@@ -955,20 +955,12 @@ function sellForm(d, onDone) {
   const phone = bind(h("input", { type: "tel", autocomplete: "tel", inputMode: "tel", placeholder: "+998 90 123 45 67", value: d.phone || "" }), "phone");
   const tgName = B.user.username ? "@" + B.user.username : T("app.sell.no_username");
 
-  // A new listing: the seller ticks «I accept the offer and the commission of a safe deal» before sending.
-  const accept = h("input", { type: "checkbox", checked: !!d.accept });
-  const acceptRow = h("label", { class: "check" }, accept, h("span", null, T("app.sell.accept"), " ",
-    docLink("offer", "app.legal.offer_link"), " " + T("app.legal.and") + " ", docLink("terms", "app.legal.terms_link"), ". ",
-    T("app.sell.accept_commission", { percent: B.vars.commission })));
-  accept.addEventListener("change", () => { d.accept = accept.checked; acceptRow.classList.remove("invalid"); });
-
   const fields = {
     description: field(T("app.f.desc"), desc, { extra: counter }),
     price: field(T("app.f.price"), price, { hint: T("app.sell.price_hint") }),
     city: field(T("app.f.city"), citySel),
     name: field(T("app.f.name"), name),
     phone: field(T("app.f.phone"), phone, { hint: T("app.sell.contacts_hint", { tg: tgName }) }),
-    accept: acceptRow,
   };
   // What the seller confirms: what is sold, for how much, where, and how buyers reach them.
   const brief = (text) => { const t = text.trim().replace(/\s+/g, " "); return t.length > 90 ? t.slice(0, 90) + "…" : t; };
@@ -984,12 +976,11 @@ function sellForm(d, onDone) {
     e.preventDefault();
     if (submit.disabled) return;
     if (!d.city) { showFieldError(fields, { field: "city", message: T("app.err.city") }); return; }
-    if (!d.id && !d.accept) { showFieldError(fields, { field: "accept", message: T("app.err.accept") }); return; }
     if (!(await confirmSheet(T("app.confirm.title"), summaryRows().filter(Boolean),
       T("app.confirm.ok"), T("app.confirm.back")))) return;
     submit.disabled = true;
     const body = { description: d.description, price: d.price, price_negotiable: d.negotiable, city: d.city,
-                   name: d.name, phone: d.phone, accept: !!d.accept };
+                   name: d.name, phone: d.phone };
     try {
       const res = await (d.id ? api("PUT", "listings/" + d.id, body) : api("POST", "listings", body));
       B.user = Object.assign({}, B.user, { name: (d.name || "").trim(), phone: (d.phone || "").trim() });
@@ -1013,7 +1004,6 @@ function sellForm(d, onDone) {
       h("button", { class: "btn ghost", type: "button", onclick: () => {
         try { tg.openLink(B.vars.instagram); } catch (e) { window.open(B.vars.instagram, "_blank"); }
       } }, T("app.sell.instagram_btn"))) : null,
-    d.id ? null : h("div", { class: "card" }, acceptRow),
     submit);
   drawCounter();
   return form;
@@ -1168,7 +1158,6 @@ function openDoc(name) {
   const url = new URL(name + "?lang=" + B.lang, document.baseURI).href;
   try { tg.openLink(url); } catch (e) { window.open(url, "_blank"); }
 }
-const docLink = (name, key) => h("a", { href: "#", onclick: (e) => { e.preventDefault(); openDoc(name); } }, T(key));
 function moreView() {
   return [
     h("h2", { style: "margin-top:0" }, T("app.more.how")),

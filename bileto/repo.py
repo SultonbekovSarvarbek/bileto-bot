@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS listings (
     fee_paid_at               TEXT,               -- when the seller paid it
     fee_charge_id             TEXT,               -- Telegram's payment charge id: one payment, one listing
     deleted_at                TEXT,               -- the seller deleted it: hidden from them and the buyers, kept for the admins
-    terms_accepted_at         TEXT                -- when the seller ticked «I accept the offer and the commission»
+    terms_accepted_at         TEXT                -- not used: sending a listing accepts the offer, nothing is ticked
 );
 CREATE INDEX IF NOT EXISTS ix_listings_catalog ON listings(status, city, published_at);
 CREATE INDEX IF NOT EXISTS ix_listings_seller ON listings(seller_id);
@@ -400,10 +400,8 @@ class Repo:
         if any(draft.get(k) in (None, "") for k in required):
             raise RepoError("incomplete")
 
-    async def create_listing(self, seller_id: int, lang: str, draft: dict[str, Any], fee: int = 0,
-                             accepted: bool = False) -> int:
-        """``fee``: what the seller pays to place it; until then it waits as unpaid, unseen by the admins.
-        ``accepted``: the seller ticked «I accept the offer and the commission of a safe deal»."""
+    async def create_listing(self, seller_id: int, lang: str, draft: dict[str, Any], fee: int = 0) -> int:
+        """``fee``: what the seller pays to place it; until then it waits as unpaid, unseen by the admins."""
         self._check_draft(draft)
         async with self.tx():
             ts = now_iso()
@@ -420,8 +418,6 @@ class Repo:
                 ),
             )
             listing_id = cur.lastrowid
-            if accepted:
-                await self.db.execute("UPDATE listings SET terms_accepted_at=? WHERE id=?", (ts, listing_id))
             await self._log(listing_id, seller_id, "created", price=draft["price"])
             return listing_id
 

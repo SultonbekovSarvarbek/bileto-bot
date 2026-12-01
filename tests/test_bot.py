@@ -39,12 +39,8 @@ async def create_listing(h, uid=SELLER, price="2 000 000"):
     preview = await h.send(uid, contact="+998901112233")
     pt = texts(preview)
     assert DESC in pt and "Шаҳар: Тошкент" in pt and "Нарх: <b>2\xa0000\xa0000 сўм" in pt
-    # a new listing: the offer and the commission of a safe deal are ticked before it is sent
-    assert "<b>10%</b> комиссияни сотувчи тўлайди" in pt and "Тўғридан-тўғри сотилганда комиссия йўқ" in pt
-    assert h.button(uid, "☐ Оферта ва 10% комиссияга розиман") == "sl:accept:"
-    assert alerts(await h.click(uid, "sl:send:")) == ["Аввал оферта ва комиссияга розилигингизни белгиланг — «Юбориш» устидаги тугма."]
-    await h.click(uid, "sl:accept:")
-    assert h.button(uid, "☑ Оферта ва 10% комиссияга розиман") == "sl:accept:"
+    # no tick to accept anything: «Send» is enough
+    assert "комиссия" not in pt and "sl:accept" not in str([c.reply_markup for c in preview])
     # the contacts are public now: the seller sees them as every buyer will
     assert "Сотувчи: <b>Алишер</b>" in pt and "+998901112233" in pt and "@user1" in pt
     assert "барча харидорлар кўради" in pt
@@ -299,7 +295,6 @@ async def test_wizard_navigation_and_validation(h):
     changed = await h.send(SELLER, "2 500 000")
     assert "Цена: <b>2\xa0500\xa0000 сум" in texts(changed)
     assert "📤 Отправить" in str([c.reply_markup for c in changed])
-    await h.click(SELLER, "sl:accept:")
     await h.click(SELLER, "sl:send:")
     listing = await h.repo.get_listing(1)
     assert listing["price"] == 2_500_000 and listing["status"] == LS.PENDING

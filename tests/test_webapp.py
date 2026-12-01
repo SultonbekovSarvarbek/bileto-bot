@@ -60,7 +60,7 @@ async def api(h):
 
 def draft(**over):
     body = {"description": DESC, "price": "2 000 000", "city": "tashkent",
-            "name": "Алишер", "phone": "+998 90 111 22 33", "accept": True}
+            "name": "Алишер", "phone": "+998 90 111 22 33"}
     body.update(over)
     return body
 
@@ -137,17 +137,11 @@ async def test_negotiable_price_is_saved_and_shown(h, api):
 
 async def test_create_listing_goes_to_moderation_and_notifies_admin(h, api):
     await h.repo.touch_user(ADMIN, "boss", "Boss")
-    # a new listing is not sent until the offer and the commission of a safe deal are ticked
-    for unticked in (draft(accept=False), {k: v for k, v in draft().items() if k != "accept"}):
-        status, err = await api.call("POST", "/api/listings", SELLER, unticked)
-        assert (status, err["field"], err["message"]) == (400, "accept", "Отметьте согласие с офертой и комиссией.")
-    assert (await h.repo.seller_listings(SELLER, 10, 0))[1] == 0
+    # nothing to tick: the description, the price, the city and the contacts are all a listing needs
     status, data = await api.call("POST", "/api/listings", SELLER, draft())
     assert status == 201
     listing = await h.repo.get_listing(data["id"])
-    assert listing["terms_accepted_at"]  # when it was ticked: kept with the listing, shown to the admins
     await h.repo.set_lang(ADMIN, "ru")
-    assert "Оферта и комиссия приняты:" in texts(await h.click(ADMIN, f"ad:open:{data['id']}:0:"))
     assert listing["status"] == LS.PENDING and listing["price"] == 2_000_000
     assert listing["seller_phone"] == "+998901112233" and listing["fee_amount"] is None  # payments are off
     assert f"№{data['id']}" in h.texts_to(ADMIN)
