@@ -1,14 +1,13 @@
 """Payme Merchant API: what Payme calls on POST /payme, and the seller's way to Payme's checkout page."""
 import base64
 from dataclasses import replace
-from datetime import timedelta
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from bileto import payme
 from bileto.i18n import I18n
-from bileto.repo import LS, today_local
+from bileto.repo import LS
 from bileto.webapp.server import create_webapp
 
 from .harness import Harness, buttons_of

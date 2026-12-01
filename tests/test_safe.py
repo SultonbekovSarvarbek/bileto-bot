@@ -189,7 +189,7 @@ async def test_safe_deal_in_the_chat(h):
     assert "Продавец согласился на безопасную сделку" in to_buyer.text and "Переводите деньги только оператору" in to_buyer.text
     assert "https://t.me/s_sarvar" in [b.url for b in buttons_of(to_buyer) if b.url]
     assert "Продавец согласился на сделку №1" in h.texts_to(ADMIN)
-    assert "Пока нет доступных" in texts(await h.send(OTHER, "🏋️ Все абонементы"))  # held for the deal
+    assert "Пока нет билетов в продаже" in texts(await h.send(OTHER, "🎟 Все билеты"))  # held for the deal
     assert "🔒 В безопасной сделке" in texts(await h.click(SELLER, "my:open:1:0"))
 
     home = await h.send(ADMIN, "/admin")

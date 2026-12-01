@@ -3,7 +3,7 @@ import re
 import string
 from pathlib import Path
 
-from bileto.i18n import CITIES, LEGACY_CITIES, I18n
+from bileto.i18n import CITIES, I18n
 
 i18n = I18n()
 RU, UZ = i18n.texts["ru"], i18n.texts["uz"]
@@ -35,9 +35,9 @@ def test_uzbek_is_cyrillic_with_proper_letters():
 
 
 def test_menu_labels_from_spec():
-    assert RU["menu.catalog"].endswith("Все абонементы")
-    assert UZ["menu.catalog"].endswith("Барча абонементлар")
-    assert UZ["menu.sell"].endswith("Абонемент сотиш")
+    assert RU["menu.catalog"].endswith("Все билеты") and RU["menu.sell"].endswith("Продать билет")
+    assert UZ["menu.catalog"].endswith("Барча чипталар")
+    assert UZ["menu.sell"].endswith("Чипта сотиш")
     assert UZ["menu.my"].endswith("Менинг эълонларим")
     assert UZ["menu.support"].endswith("Ёрдам")
     assert UZ["menu.how"].endswith("Бу қандай ишлайди")
@@ -60,22 +60,25 @@ def test_every_key_used_in_code_exists():
     assert not missing, missing
     # dynamic keys
     for prefix, items in {
-        "status.": ["unpaid", "pending", "approved", "rejected", "withdrawn", "removed", "reserved", "sold", "expired"],
-        "sell.field.": ["city", "plan", "freeze", "date", "start", "price", "desc", "photo", "contacts"],
+        "status.": ["unpaid", "pending", "approved", "rejected", "withdrawn", "removed", "reserved", "sold"],
+        "sell.ask_": ["desc", "price", "city", "name", "phone"],
+        "sell.field.": ["desc", "price", "city", "contacts"],
         "admin.err.": ["not_found", "bad_status", "already", "stale"],
         "pay.err.": ["not_found", "already", "stale", "off", "lost"],
-        "err.": ["bad_tariff", "bad_date_format", "bad_date_past", "bad_date_far", "bad_price", "bad_desc_long",
-                 "bad_contacts", "bad_photo", "bad_name", "bad_phone", "bad_start_future", "bad_start_order", "bad_freeze_days", "bad_end_for_plan", "bad_dates_for_plan"],
-        "app.unit.": ["m", "d"],
-        "city.": list(CITIES + LEGACY_CITIES),
+        "err.": ["bad_price", "bad_desc_short", "bad_desc_long", "bad_contacts", "bad_name", "bad_phone", "text_expected"],
+        "city.": list(CITIES),
     }.items():
         for item in items:
             assert prefix + item in RU, prefix + item
 
 
 def test_no_promises_we_must_not_make():
+    assert "не организатор" in RU["how.text"] and "не гарантируем" in RU["how.text"]
+    assert "ташкилотчиси ҳам" in UZ["how.text"] and "кафолатламаймиз" in UZ["how.text"]
+
+
+def test_nothing_is_left_of_the_memberships():
+    """Bileto sells tickets: no clubs, memberships, promo codes or screenshots in what people read."""
     for texts in (RU, UZ):
-        how = texts["how.text"]
-        assert "1Fit" in how
-    assert "не партнёр 1Fit" in RU["how.text"] and "не гарантируем" in RU["how.text"]
-    assert "ҳамкори эмас" in UZ["how.text"] and "кафолатламаймиз" in UZ["how.text"]
+        for key, value in texts.items():
+            assert not re.search("абонемент|1Fit|клуб|промокод|скриншот|заморозк|музлат", value, re.I), key

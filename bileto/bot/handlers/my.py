@@ -12,7 +12,7 @@ from ..callbacks import AdmCb, MyCb, OfferCb
 from ..context import Ctx
 from ..middlewares import Btn
 from ..notify import Notifier
-from ..ui import btn, esc, kb, listing_public, operator_btn, pager, pages_count, seller_contacts, status_label
+from ..ui import btn, esc, kb, listing_public, operator_btn, pager, pages_count, seller_contacts, status_label, title_of
 from . import sell
 
 router = Router(name="my")
@@ -25,7 +25,7 @@ async def render_list(ctx: Ctx, page: int) -> tuple[str, InlineKeyboardMarkup | 
         return ctx.t("my.title") + "\n\n" + ctx.t("my.empty"), None
     pages = pages_count(total, size)
     items = [
-        [btn(f'{ctx.t("my.item", id=r["id"], status=status_label(ctx, r))} · {fmt_money(r["price"])}',
+        [btn(ctx.t("my.item", id=r["id"], status=status_label(ctx, r), title=title_of(r["description"], 20)),
              MyCb(action="open", id=r["id"], page=page))]
         for r in rows
     ]
@@ -41,8 +41,6 @@ async def card(ctx: Ctx, listing: dict, page: int) -> tuple[str, InlineKeyboardM
     ]
     if Repo.fee_due(listing):
         parts.append(ctx.t("my.unpaid", fee=fmt_money(listing["fee_amount"])))
-    if listing["promo_code"]:
-        parts.append(ctx.t("my.promo_code", code=esc(listing["promo_code"])))
     if listing["status"] == LS.REJECTED and listing["reject_reason"]:
         parts.append(ctx.t("my.reason", reason=esc(listing["reject_reason"])))
 

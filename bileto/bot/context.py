@@ -34,8 +34,6 @@ class Ctx:
         defaults = {
             "operator": self.cfg.operator,
             "percent": self.cfg.commission_percent,
-            "promo_percent": self.cfg.promo_commission_percent,
-            "fees": self.fees(),
             "fee_text": self.fee_text(),
             "min": fmt_money(PRICE_MIN),
             "max": fmt_money(PRICE_MAX),
@@ -48,18 +46,8 @@ class Ctx:
             return self.i18n.t(self.lang, "fee.free")
         return self.i18n.t(self.lang, "fee.paid", fee=fmt_money(self.cfg.listing_fee))
 
-    def fees(self) -> str:
-        """«15%» — or «15% for a membership, 30% for a promo code» while promo codes are on sale."""
-        key = "fees.both" if self.cfg.promo_enabled else "fees.membership"
-        return self.i18n.t(self.lang, key, percent=self.cfg.commission_percent,
-                           promo_percent=self.cfg.promo_commission_percent)
-
-    def percent(self, kind: str | None = None) -> int:
-        """Today's rate: 15% for a membership, 30% for a promo code."""
-        return self.cfg.promo_commission_percent if kind == "promo" else self.cfg.commission_percent
-
-    def commission(self, price: int, kind: str | None = None, percent: int | None = None) -> Commission:
-        return calc_commission(price, percent or self.percent(kind))
+    def commission(self, price: int, percent: int | None = None) -> Commission:
+        return calc_commission(price, percent or self.cfg.commission_percent)
 
     def for_lang(self, lang: str | None, user_id: int = 0) -> "Ctx":
         """Same context, but speaking another user's language (for notifications)."""

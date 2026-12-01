@@ -3,17 +3,15 @@ from datetime import timedelta
 
 import pytest
 
-from bileto.bot.alerts import announce_lowered
-from bileto.bot.context import Ctx
 from bileto.i18n import I18n
 from bileto.repo import LS, today_local
 
 from .harness import Harness, alerts, buttons_of, texts
 
 SELLER, BUYER, STRANGER, ADMIN = 1, 2, 3, 900
-END = (today_local() + timedelta(days=200)).strftime("%d.%m.%Y")
+DESC = "Севара концерти, 25 декабрь 19:00, партер, 7-қатор, 2 та чипта"
+ITEM = "Севара концерти, 25 декабрь… · 2\xa0000\xa0000 сум"  # the listing in the catalog: the start of DESC, the price
 RU_WITHDRAWN = I18n().texts["ru"]["status.withdrawn"]
-START = (today_local() - timedelta(days=165)).strftime("%d.%m.%Y")  # 365 days in all: 5 of 12 months used
 
 
 @pytest.fixture
@@ -30,23 +28,17 @@ async def choose_lang(h, uid, lang):
 
 
 async def create_listing(h, uid=SELLER, price="2 000 000"):
-    """Seller (in Uzbek) walks the whole wizard. Returns the calls of the final «send»."""
-    await h.send(uid, "➕ Абонемент сотиш")
-    await h.click(uid, "sl:kind:membership")
-    await h.click(uid, "sl:club:1fit")
+    """Seller (in Uzbek) walks the whole wizard: the description, the price, the city, the contacts.
+    Returns the calls of the final «send»."""
+    first = await h.send(uid, "➕ Чипта сотиш")
+    assert "1/4-қадам" in texts(first) and "Чиптани тавсифланг" in texts(first)
+    await h.send(uid, DESC)
+    await h.send(uid, price)
     await h.click(uid, "sl:city:tashkent")
-    await h.send(uid, END)
-    await h.send(uid, START)
-    await h.click(uid, "sl:freeze:no")
-    await h.click(uid, "sl:bonus:0")
-    calc = await h.send(uid, price)
-    assert "Нарх: <b>2\xa0000\xa0000 сўм" in texts(calc) and "комиссия" not in texts(calc).lower()
-    await h.send(uid, "Қолган 7 ой, зал яқин")
-    await h.send(uid, photo=True)
-    await h.click(uid, "sl:shotsdone:")
     await h.send(uid, "Алишер")
     preview = await h.send(uid, contact="+998901112233")
     pt = texts(preview)
+    assert DESC in pt and "Шаҳар: Тошкент" in pt and "Нарх: <b>2\xa0000\xa0000 сўм" in pt
     # a new listing: the offer and the commission of a safe deal are ticked before it is sent
     assert "<b>10%</b> комиссияни сотувчи тўлайди" in pt and "Тўғридан-тўғри сотилганда комиссия йўқ" in pt
     assert h.button(uid, "☐ Оферта ва 10% комиссияга розиман") == "sl:accept:"
@@ -57,10 +49,6 @@ async def create_listing(h, uid=SELLER, price="2 000 000"):
     assert "Сотувчи: <b>Алишер</b>" in pt and "+998901112233" in pt and "@user1" in pt
     assert "барча харидорлар кўради" in pt
     assert "келишилади" not in pt
-    assert "Ишлатилди" not in pt and "▰" not in pt  # no «used … of 12 months» bar
-    end = today_local() + timedelta(days=200)
-    month = "январь феврал март апрел май июн июл август сентябр октябр ноябр декабр".split()[end.month - 1]
-    assert f"Амал қилиш муддати: {end.day} {month} {end.year} гача" in pt  # words, not 07.05.2027
     toggled = texts(await h.click(uid, "sl:negotiable:"))
     assert "сўм</b> · <i>келишилади</i>" in toggled
     await h.click(uid, "sl:negotiable:")  # back to a fixed price
@@ -71,15 +59,15 @@ async def test_full_happy_path(h):
     # --- languages
     sel = await choose_lang(h, SELLER, "uz")
     assert "Тил: ўзбекча" in texts(sel) and "Асосий" not in texts(sel)
-    assert "Барча абонементлар" in [b.text.split(" ", 1)[1] for c in sel for b in
+    assert "Барча чипталар" in [b.text.split(" ", 1)[1] for c in sel for b in
                                      (getattr(getattr(c, "reply_markup", None), "keyboard", None) or [[]])[0]]
     await choose_lang(h, BUYER, "ru")
     await choose_lang(h, ADMIN, "ru")
     await choose_lang(h, STRANGER, "ru")
 
     # --- empty catalog
-    empty = await h.send(BUYER, "🏋️ Все абонементы")
-    assert "Пока нет доступных абонементов" in texts(empty)
+    empty = await h.send(BUYER, "🎟 Все билеты")
+    assert "Пока нет билетов в продаже" in texts(empty)
     assert "https://t.me/s_sarvar" in h.url_buttons(BUYER)
 
     # --- sell
@@ -91,7 +79,7 @@ async def test_full_happy_path(h):
     assert "Новое объявление №1" in h.texts_to(ADMIN)
     assert (await h.repo.get_listing(1))["status"] == LS.PENDING
     # not in catalog until approved
-    assert "Пока нет доступных" in texts(await h.send(BUYER, "🏋️ Все абонементы"))
+    assert "Пока нет билетов в продаже" in texts(await h.send(BUYER, "🎟 Все билеты"))
 
     # --- closed admin
     assert "Админка" not in texts(await h.send(STRANGER, "/admin"))
@@ -101,18 +89,18 @@ async def test_full_happy_path(h):
     assert "Админка Bileto" in texts(home)
     card = await h.click(ADMIN, "ad:open:1:0:")
     assert "+998901112233" in texts(card) and "Алишер" in texts(card) and "@user1" in texts(card)
-    shot = await h.click(ADMIN, "ad:shot:1:0:")
-    assert any(type(c).__name__ == "SendPhoto" and c.photo == "shot-1" for c in shot)
     await h.click(ADMIN, "ad:appr:1:0:")
     assert "№1 эълон маъқулланди" in h.texts_to(SELLER)
 
     # --- catalog & card (buyer, Russian)
-    cat = await h.send(BUYER, "🏋️ Все абонементы")
+    cat = await h.send(BUYER, "🎟 Все билеты")
     assert "Найдено: 1" in texts(cat)
-    card = await h.click(BUYER, h.button(BUYER, "№1"))
+    assert h.button(BUYER, ITEM) == "card:1:0:"
+    card = await h.click(BUYER, "card:1:0:")
     ct = texts(card)
-    assert "Объявление №1" in ct and "Ташкент" in ct and "Қолган 7 ой" in ct
-    assert "⏳ Осталось: <b>7 мес.</b>" in ct and "Тариф" not in ct  # months left, not a misleading tariff name
+    # labels in the buyer's language, the description in the seller's own words
+    assert "Объявление №1" in ct and f"🎟 {DESC}" in ct
+    assert "Город: Ташкент" in ct and "Цена: <b>2\xa0000\xa0000 сум</b>" in ct and "договорная" not in ct
     # --- the seller's contacts, straight on the card: a regular marketplace
     assert "Продавец: <b>Алишер</b>" in ct and "+998901112233" in ct and "@user1" in ct
     assert "https://t.me/user1" in h.url_buttons(BUYER)
@@ -129,12 +117,12 @@ async def test_full_happy_path(h):
     assert "сотилди деб белгиланди" in texts(sold)
     assert "отметил объявление №1 как проданное" in h.texts_to(ADMIN) and "Открыли контакты: 1" in h.texts_to(ADMIN)
     assert (await h.repo.get_listing(1))["status"] == LS.SOLD
-    listed = await h.send(BUYER, "🏋️ Все абонементы")
-    assert any(b.text.endswith("сум · ✅ ПРОДАНО") for c in listed for b in buttons_of(c))
+    listed = await h.send(BUYER, "🎟 Все билеты")
+    assert ITEM + " · ✅ ПРОДАНО" in [b.text for c in listed for b in buttons_of(c)]
     card = texts(await h.click(BUYER, "card:1:0:"))
     assert "Продано" in card and "+998" not in card and "tg://" not in card
     await h.repo.db.execute("UPDATE listings SET sale_reported_at='2020-01-01T00:00:00+00:00' WHERE id=1")
-    assert "Пока нет" in texts(await h.send(BUYER, "🏋️ Все абонементы"))  # a month later it is gone
+    assert "Пока нет билетов" in texts(await h.send(BUYER, "🎟 Все билеты"))  # a month later it is gone
     assert any("недоступно" in a for a in alerts(await h.click(BUYER, "card:1:0:")))
     stats = texts(await h.click(ADMIN, "ad:stats:0:0:"))
     assert "Продано: 1" in stats and "Оплат размещения: 0" in stats
@@ -146,7 +134,7 @@ async def test_listing_fee_is_paid_before_moderation(tmp_path):
         await choose_lang(h, SELLER, "uz")
         await choose_lang(h, ADMIN, "ru")
         assert "Эълон жойлаш — 30\xa0000 сўм, бир марта" in texts(await h.send(SELLER, "/start"))
-        assert "30\xa0000 сўм" in texts(await h.send(SELLER, "➕ Абонемент сотиш"))
+        assert "30\xa0000 сўм" in texts(await h.send(SELLER, "➕ Чипта сотиш"))
         await h.send(SELLER, "/start")
         sent = await create_listing(h)
         invoices = [c for c in sent if type(c).__name__ == "SendInvoice"]
@@ -185,7 +173,7 @@ async def test_listing_fee_is_paid_before_moderation(tmp_path):
         await h.click(SELLER, "my:edit:1:0")
         await h.click(SELLER, "sl:edit:")
         await h.click(SELLER, "sl:field:desc")
-        again = await h.send(SELLER, "Янги тавсиф")
+        again = await h.send(SELLER, DESC + ", ёнма-ён")
         assert "тўлаб юбориш" not in str([c.reply_markup for c in again])
         resent = await h.click(SELLER, "sl:send:")
         assert not [c for c in resent if type(c).__name__ == "SendInvoice"]
@@ -201,7 +189,7 @@ async def test_fee_paid_by_hand_through_the_operator(tmp_path):
     try:
         await choose_lang(h, SELLER, "uz")
         await choose_lang(h, ADMIN, "ru")
-        assert "Тўлов — эълонни юборгандан кейин оператор орқали" in texts(await h.send(SELLER, "➕ Абонемент сотиш"))
+        assert "Тўлов — эълонни юборгандан кейин оператор орқали" in texts(await h.send(SELLER, "➕ Чипта сотиш"))
         await h.send(SELLER, "/start")
         sent = await create_listing(h)
         assert not [c for c in sent if type(c).__name__ == "SendInvoice"]
@@ -222,8 +210,8 @@ async def test_fee_paid_by_hand_through_the_operator(tmp_path):
         # paid and published: buyers see it as checked
         await h.click(ADMIN, "ad:appr:1:0:")
         await choose_lang(h, BUYER, "ru")
-        lst = await h.send(BUYER, "🏋️ Все абонементы")
-        assert "№1 · 1Fit · 2\xa0000\xa0000 сум · ✔️" in [b.text for c in lst for b in buttons_of(c)]
+        lst = await h.send(BUYER, "🎟 Все билеты")
+        assert ITEM + " · ✔️" in [b.text for c in lst for b in buttons_of(c)]
         assert "✔️ <b>Проверено</b>" in texts(await h.click(BUYER, "card:1:0:"))
     finally:
         await h.stop()
@@ -246,7 +234,6 @@ async def test_unpaid_listing_can_be_paid_later(tmp_path):
         assert alerts(await h.click(SELLER, "my:pay:1:0"))
     finally:
         await h.stop()
-
 
 
 async def test_admin_sees_who_made_a_listing_and_did_not_pay(tmp_path):
@@ -280,28 +267,33 @@ async def test_admin_sees_who_made_a_listing_and_did_not_pay(tmp_path):
         await h.stop()
 
 
-
 async def test_wizard_navigation_and_validation(h):
     await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:1fit")
-    await h.click(SELLER, "sl:city:samarkand")
-    assert "Шаг 2/8" in texts(await h.click(SELLER, "sl:back:"))  # back to city
-    await h.click(SELLER, "sl:city:samarkand")
-    assert "прошла" in texts(await h.send(SELLER, "01.01.2020"))
-    assert "Шаг 4/8" in texts(await h.send(SELLER, END))  # no start date or payment question: the freeze days
-    await h.click(SELLER, "sl:freeze:no")
-    await h.click(SELLER, "sl:bonus:0")
+    first = await h.send(SELLER, "➕ Продать билет")
+    assert "Шаг 1/4" in texts(first) and "Опишите билет (10–500 символов)" in texts(first)
+    # the first question of a new listing: nothing to go back to
+    assert [b.callback_data for b in buttons_of(first[-1])] == ["sl:cancel:"]
+    assert "минимум 10 символов" in texts(await h.send(SELLER, "Концерт"))
+    assert "максимум 500 символов" in texts(await h.send(SELLER, "я" * 501))
+    assert "контакты" in texts(await h.send(SELLER, "Концерт Севары, пишите @alisher_tickets"))
+    desc = "Концерт Севары Назархан, 25 декабря 19:00, партер, ряд 7, 2 билета рядом"
+    assert "Шаг 2/4" in texts(await h.send(SELLER, desc))
     assert "цифрами" in texts(await h.send(SELLER, "дорого"))
+    asked = await h.send(SELLER, "3000000")  # the price is not repeated back: the city is asked straight away
+    assert len(asked) == 1 and texts(asked).startswith("<b>Шаг 3/4.</b> В каком городе")
+    assert "Шаг 2/4" in texts(await h.click(SELLER, "sl:back:"))  # back to the price
     await h.send(SELLER, "3000000")
-    assert "контакты" in texts(await h.send(SELLER, "пишите @alisher_fit"))
-    await h.click(SELLER, "sl:skip:")
-    await h.click(SELLER, "sl:skip:")
+    assert "Выберите действие" in texts(await h.send(SELLER, "Самарканд"))  # the city is a button, not a text
+    named = await h.click(SELLER, "sl:city:samarkand")
+    assert "<b>Самарканд</b>" in texts(named) and "Шаг 4/4" in texts(named)
+    assert "Шаг 3/4" in texts(await h.click(SELLER, "sl:back:"))  # back to the city
+    assert alerts(await h.click(SELLER, "sl:city:moscow")) == ["Эта кнопка устарела. Откройте раздел заново."]
+    await h.click(SELLER, "sl:city:samarkand")
+    assert "от 2 до 60" in texts(await h.send(SELLER, "А"))
     await h.send(SELLER, "Алишер")
     assert "Не удалось распознать номер" in texts(await h.send(SELLER, "12"))
     await h.send(SELLER, "+998901112233")
-    # change the price from the preview, then send: nothing to accept, no fee while payments are off
+    # change the price from the preview, then send: no fee while payments are off
     await h.click(SELLER, "sl:edit:")
     await h.click(SELLER, "sl:field:price")
     changed = await h.send(SELLER, "2 500 000")
@@ -311,12 +303,13 @@ async def test_wizard_navigation_and_validation(h):
     await h.click(SELLER, "sl:send:")
     listing = await h.repo.get_listing(1)
     assert listing["price"] == 2_500_000 and listing["status"] == LS.PENDING
-    assert listing["description"] == "" and listing["screenshot_file_id"] is None
+    assert (listing["description"], listing["city"], listing["price_negotiable"]) == (desc, "samarkand", 0)
+    assert (listing["seller_name"], listing["seller_phone"]) == ("Алишер", "+998901112233")
     # main-menu buttons work from anywhere and cancel the wizard
-    await h.send(SELLER, "➕ Продать абонемент")
+    await h.send(SELLER, "➕ Продать билет")
     how = await h.send(SELLER, "ℹ️ Как это работает")
-    assert "не партнёр 1Fit" in texts(how)
-    assert "Выберите действие" in texts(await h.send(SELLER, "Годовой"))  # wizard was cancelled
+    assert "не организатор мероприятий и не билетная касса" in texts(how)
+    assert "Выберите действие" in texts(await h.send(SELLER, desc))  # wizard was cancelled: not taken as a description
 
 
 async def test_my_listings_edit_withdraw(h):
@@ -379,15 +372,16 @@ async def test_restart_keeps_language_data_and_wizard(tmp_path):
     db = tmp_path / "restart.db"
     h1 = await Harness(db).start()
     await choose_lang(h1, SELLER, "uz")
-    await h1.send(SELLER, "➕ Абонемент сотиш")
-    await h1.click(SELLER, "sl:kind:membership")
-    await h1.click(SELLER, "sl:club:1fit")
-    await h1.click(SELLER, "sl:city:tashkent")
+    await h1.send(SELLER, "➕ Чипта сотиш")
+    await h1.send(SELLER, DESC)
+    await h1.send(SELLER, "2 000 000")
     await h1.stop()
 
     h2 = await Harness(db).start()  # "restart"
-    nxt = await h2.send(SELLER, END)  # wizard continues at the payment step, in Uzbek
-    assert "4/8-қадам" in texts(nxt)
+    nxt = await h2.click(SELLER, "sl:city:tashkent")  # wizard continues at the city step, in Uzbek
+    assert "<b>Тошкент</b>" in texts(nxt) and "4/4-қадам" in texts(nxt)
+    draft = (await h2.dp.storage.get_data(_key(h2)))["draft"]
+    assert draft == {"description": DESC, "price": 2_000_000, "city": "tashkent"}  # what was typed before it
     welcome = await h2.send(SELLER, "/start")
     assert "Тилни танланг" not in texts(welcome) and "Эълон жойлаш — бепул" in texts(welcome)
     await h2.stop()
@@ -397,103 +391,6 @@ async def test_bot_ignores_group_chats(h):
     upd = {"message": {"message_id": 5, "date": 0, "chat": {"id": -100, "type": "supergroup"},
                        "from": h._user(SELLER), "text": "/start"}}
     assert await h._feed(upd) == []
-
-
-async def test_installments_are_not_asked(h):
-    """No «fully paid or installment» question: an installment is the seller's own debt to the bank."""
-    await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:1fit")
-    await h.click(SELLER, "sl:city:tashkent")
-    ask = await h.send(SELLER, END)
-    assert "Шаг 4/8" in texts(ask) and "оплачен" not in texts(ask).lower()  # straight to the freeze days
-    assert not [b for c in ask for b in buttons_of(c) if (b.callback_data or "").startswith("sl:pay:")]
-    assert "Сколько дней" in texts(await h.click(SELLER, "sl:freeze:yes"))
-    assert "бонусные дни" in texts(await h.send(SELLER, "20"))
-    assert "Шаг 5/8" in texts(await h.click(SELLER, "sl:bonus:0"))  # the price is always asked
-    await h.send(SELLER, "3000000")
-    await h.click(SELLER, "sl:skip:")
-    await h.click(SELLER, "sl:skip:")
-    await h.send(SELLER, "Алишер")
-    preview = texts(await h.send(SELLER, contact="+998901112233"))
-    assert "💰 Цена: <b>3\xa0000\xa0000 сум</b>" in preview and "ассрочк" not in preview
-    await h.click(SELLER, "sl:accept:")
-    await h.click(SELLER, "sl:send:")
-    listing = (await h.repo.seller_listings(SELLER, 10, 0))[0][0]
-    assert (listing["paid_in_full"], listing["monthly_payment"], listing["payments_left"]) == (1, None, None)
-    assert (listing["freeze_days"], listing["price"]) == (20, 3_000_000)
-
-
-async def test_the_1fit_tariff_is_not_asked(h):
-    """No «12 or 24 months» question: after the city comes the end date."""
-    await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:1fit")
-    ask = await h.click(SELLER, "sl:city:tashkent")
-    assert not [b for c in ask for b in buttons_of(c) if (b.callback_data or "").startswith("sl:plan:")]
-    assert "Шаг 3/8" in texts(ask) and "тариф" not in texts(ask).lower()
-
-
-async def test_back_through_the_membership_steps(h):
-    await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:1fit")
-    await h.click(SELLER, "sl:city:tashkent")
-    assert "Шаг 4/8" in texts(await h.send(SELLER, END))
-    assert "бонусные дни" in texts(await h.click(SELLER, "sl:freeze:no"))
-    ask_price = texts(await h.click(SELLER, "sl:bonus:0"))
-    assert "Шаг 5/8" in ask_price and "больше он ничего не доплачивает" in ask_price
-    assert "бонусные дни" in texts(await h.click(SELLER, "sl:back:"))  # back to the bonus days
-    assert "Шаг 4/8" in texts(await h.click(SELLER, "sl:back:"))  # back to the freeze question
-    assert "Шаг 3/8" in texts(await h.click(SELLER, "sl:back:"))  # then the end date
-
-
-async def test_promo_code_wizard(h):
-    await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:promo")
-    await h.click(SELLER, "sl:club:1fit")
-    await h.click(SELLER, "sl:city:tashkent")
-    await h.send(SELLER, "Безлимит на 1 месяц")
-    ask_code = texts(await h.send(SELLER, END))
-    assert "Шаг 4/8" in ask_code and "Сам промокод" in ask_code  # no start date, no payment question
-    assert "одно слово" in texts(await h.send(SELLER, "два слова"))
-    ask_price = texts(await h.send(SELLER, "FIT-2026"))
-    assert "Цена промокода" in ask_price and "%" not in ask_price
-    calc = texts(await h.send(SELLER, "100 000"))
-    assert "Цена: <b>100\xa0000 сум" in calc
-    assert "Шаг 5/8" in texts(await h.click(SELLER, "sl:back:"))  # from the description back to the price
-    await h.send(SELLER, "100 000")
-    await h.click(SELLER, "sl:skip:")
-    await h.click(SELLER, "sl:skip:")
-    await h.send(SELLER, "Алишер")
-    preview = texts(await h.send(SELLER, contact="+998901112233"))
-    assert "🎁 промокод 1Fit" in preview and "Что даёт: Безлимит на 1 месяц" in preview
-    assert "Промокод: <code>FIT-2026</code>" in preview  # in the private block
-    await h.click(SELLER, "sl:accept:")
-    await h.click(SELLER, "sl:send:")
-    listing = (await h.repo.seller_listings(SELLER, 10, 0))[0][0]
-    assert (listing["kind"], listing["promo_code"], listing["price"]) == ("promo", "FIT-2026", 100_000)
-
-
-async def test_preview_says_what_the_seller_gives(h):
-    await choose_lang(h, SELLER, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:1fit")
-    await h.click(SELLER, "sl:city:tashkent")
-    await h.send(SELLER, END)
-    await h.click(SELLER, "sl:freeze:no")
-    await h.click(SELLER, "sl:bonus:0")
-    await h.send(SELLER, "2 000 000")
-    await h.click(SELLER, "sl:skip:")
-    await h.click(SELLER, "sl:skip:")
-    await h.send(SELLER, "Алишер")
-    preview = texts(await h.send(SELLER, contact="+998901112233"))
-    assert "📦 Вы отдаёте покупателю <b>7 мес.</b> — до" in preview and "Всё верно?" in preview
 
 
 def _key(h):
@@ -524,48 +421,11 @@ async def test_admin_asks_every_seller_to_update_the_price(h):
     assert not h.to(STRANGER)[-1:] or "нархини" not in texts(h.to(STRANGER)[-1:])
 
 
-async def test_other_club_membership_has_no_1fit_questions(h):
-    """UFC Gym, Ozone, Fitness Embassy: no 1Fit tariff, installments, bonus days or suggested price."""
-    await choose_lang(h, SELLER, "ru")
-    await choose_lang(h, ADMIN, "ru")
-    await h.send(SELLER, "➕ Продать абонемент")
-    await h.click(SELLER, "sl:kind:membership")
-    await h.click(SELLER, "sl:club:ufc")
-    await h.click(SELLER, "sl:city:tashkent")
-    freeze = texts(await h.send(SELLER, END))  # straight from the date to the freeze days
-    assert "заморозки" in freeze and "Шаг 4/8" in freeze
-    price = texts(await h.click(SELLER, "sl:freeze:no"))
-    assert "за весь оставшийся срок" in price and "Рекомендуемая" not in price and "1Fit" not in price
-    await h.send(SELLER, "3 000 000")
-    await h.click(SELLER, "sl:skip:")  # no description
-    await h.send(SELLER, photo=True)
-    await h.click(SELLER, "sl:shotsdone:")
-    await h.send(SELLER, "Алишер")
-    preview = texts(await h.send(SELLER, contact="+998901112233"))
-    assert "UFC Gym" in preview and "3\xa0000\xa0000 сум" in preview
-    await h.click(SELLER, "sl:accept:")
-    await h.click(SELLER, "sl:send:")
-    listing = await h.repo.get_listing(1)
-    assert (listing["club"], listing["tariff_days"], listing["paid_in_full"], listing["price"]) == ("ufc", None, 1, 3_000_000)
-    await h.click(ADMIN, "ad:appr:1:0:")
-
-    # buyers: the club on the list, a club filter that keeps the city
-    await choose_lang(h, BUYER, "ru")
-    lst = await h.send(BUYER, "🏋️ Все абонементы")
-    assert "UFC Gym" in str([getattr(c, "reply_markup", None) for c in lst])
-    menu = await h.click(BUYER, "cty:~club")
-    assert "UFC Gym (1)" in str([getattr(c, "reply_markup", None) for c in menu])
-    assert "Найдено: 1" in texts(await h.click(BUYER, "cat:0:.ufc"))
-    assert "Пока нет" in texts(await h.click(BUYER, "cat:0:.ozone"))
-    card = texts(await h.click(BUYER, "card:1:0:.ufc"))
-    assert "UFC Gym" in card and "1Fit" in card  # the safety note: «in the club or in the 1Fit app»
-
-
 async def test_admin_sees_how_many_people_come(h, tmp_path):
     """Unique people per day through the bot and the Mini App; the admins are not counted."""
     await choose_lang(h, SELLER, "ru")
     await choose_lang(h, BUYER, "uz")
-    await h.send(BUYER, "🏋️ Барча абонементлар")  # the same person twice a day is one visit
+    await h.send(BUYER, "🎟 Барча чипталар")  # the same person twice a day is one visit
     await h.repo.touch_user(STRANGER, None, "Mini App", source="app")
     await h.repo.touch_user(SELLER, None, "Seller", source="app")
     # someone who came 3 days ago and not since
@@ -588,85 +448,65 @@ async def test_alert_buyer_hears_about_a_matching_listing(h):
 
     # the buyer: menu -> add -> Tashkent -> up to 3 000 000
     menu = await h.send(BUYER, "🔔 Уведомления")
-    assert "Выберите клуб, город и цену" in texts(menu)
-    assert "какого клуба" in texts(await h.click(BUYER, h.button(BUYER, "Добавить уведомление")))
-    assert "В каком городе" in texts(await h.click(BUYER, h.button(BUYER, "1Fit")))
-    assert h.button(BUYER, "Ташкент") == "al:city:1fit.tashkent"
-    assert "<b>1Fit · Ташкент</b>" in texts(await h.click(BUYER, "al:city:1fit.tashkent"))
-    saved = await h.click(BUYER, "al:price:1fit.tashkent-3000000")
-    assert "Сохранено: 1Fit · Ташкент · до 3\xa0000\xa0000 сум" in texts(saved)
+    assert "Выберите город и цену" in texts(menu)
+    assert h.button(BUYER, "Добавить уведомление") == "al:new:"
+    assert "В каком городе" in texts(await h.click(BUYER, "al:new:"))
+    assert h.button(BUYER, "Любой город") == "al:city:any" and h.button(BUYER, "Ташкент") == "al:city:tashkent"
+    assert "<b>Ташкент</b>" in texts(await h.click(BUYER, "al:city:tashkent"))
+    assert h.button(BUYER, "до 2\xa0000\xa0000") == "al:price:tashkent-2000000"
+    assert h.button(BUYER, "Любая цена") == "al:price:tashkent-0"
+    saved = await h.click(BUYER, "al:price:tashkent-3000000")
+    assert "Сохранено: Ташкент · до 3\xa0000\xa0000 сум" in texts(saved)
 
     # another city, the price typed by hand
-    await h.click(STRANGER, "al:city:any.samarkand")
+    await h.click(STRANGER, "al:city:samarkand")
     assert "Укажите цену цифрами" in texts(await h.send(STRANGER, "5"))
     assert "Самарканд · до 5\xa0000\xa0000 сум" in texts(await h.send(STRANGER, "5 000 000"))
     # a menu button pressed on the price step opens its section, it is not read as a price
-    await h.click(STRANGER, "al:city:any.any")
+    assert "<b>Любой город</b>" in texts(await h.click(STRANGER, "al:city:any"))
     assert "Укажите цену" not in texts(await h.send(STRANGER, "📂 Мои объявления"))
 
-    await h.click(cheap, "al:price:any.tashkent-1000000")
-    await h.click(SELLER, "al:price:any.any-0")  # any club, city and price: still never their own listing
-    other_club = 5  # Tashkent at any price, but only Ozone: a 1Fit membership is not for them
-    await choose_lang(h, other_club, "ru")
-    await h.click(other_club, "al:price:ozone.tashkent-0")
+    await h.click(cheap, "al:price:tashkent-1000000")
+    await h.click(SELLER, "al:price:any-0")  # any city and price: still never their own listing
+    other_city = 5  # any price, but only in Samarkand: a ticket in Tashkent is not for them
+    await choose_lang(h, other_city, "ru")
+    await h.click(other_city, "al:price:samarkand-0")
+    assert [(a["city"], a["max_price"]) for a in await h.repo.user_alerts(other_city)] == [("samarkand", None)]
 
     await create_listing(h)  # Tashkent, 2 000 000
     calls = await h.click(ADMIN, "ad:appr:1:0:")
-    hits = [c for c in calls if "Новый абонемент по вашему запросу" in texts([c]) or "янги абонемент" in texts([c])]
+    hits = [c for c in calls if "Новый билет по вашему запросу" in texts([c]) or "янги чипта" in texts([c])]
     assert [c.chat_id for c in hits] == [BUYER]
-    assert "Объявление №1" in texts(hits) and "2\xa0000\xa0000 сум" in texts(hits)
+    assert "Объявление №1" in texts(hits) and "2\xa0000\xa0000 сум" in texts(hits) and DESC in texts(hits)
     assert h.button(BUYER, "Открыть объявление") == "card:1:0:"
+    assert h.button(BUYER, "Настроить уведомления") == "al:menu:"
     assert await h.repo.claim_alerts(1) == []  # published again after an edit: nobody hears twice
 
-    # the price comes down to 900 000: the one who wanted it under 1 000 000 hears now, the others not again
+    # the seller brings the price down to 900 000 and it is published again: the one who wanted it under
+    # 1 000 000 hears now, the others not again
     await h.repo.db.execute("UPDATE listings SET price=900000 WHERE id=1")
-    h.repo.lowered.append(1)
-    before = len(h.session.calls)
-    assert await announce_lowered(h.dp["notifier"], Ctx(h.repo, I18n(), h.cfg, {"id": 0, "lang": "ru"})) == 1
-    lowered = h.session.calls[before:]
-    assert [c.chat_id for c in lowered] == [cheap] and "Цена снизилась" in texts(lowered)
-    assert "900\xa0000 сум" in texts(lowered) and h.repo.take_lowered() == []
+    assert await h.repo.claim_alerts(1) == [cheap]
+    assert await h.repo.claim_alerts(1) == []
 
-    # the same club and city again only change the price; deleting takes it off the list
-    await h.click(BUYER, "al:price:1fit.tashkent-5000000")
+    # the same city again only changes the price; deleting takes it off the list
+    await h.click(BUYER, "al:price:tashkent-5000000")
     alerts_now = await h.repo.user_alerts(BUYER)
-    assert [(a["club"], a["city"], a["max_price"]) for a in alerts_now] == [("1fit", "tashkent", 5_000_000)]
-    assert "Выберите клуб, город и цену" in texts(await h.click(BUYER, f"al:del:{alerts_now[0]['id']}"))
+    assert [(a["city"], a["max_price"]) for a in alerts_now] == [("tashkent", 5_000_000)]
+    assert "Выберите город и цену" in texts(await h.click(BUYER, f"al:del:{alerts_now[0]['id']}"))
 
 
 async def test_alert_from_catalog_and_limit(h):
     await choose_lang(h, BUYER, "ru")
-    await h.send(BUYER, "🏋️ Все абонементы")
+    await h.send(BUYER, "🎟 Все билеты")
     assert h.button(BUYER, "Сообщать о новых") == "al:new:"  # an empty catalog offers to tell when one appears
+    # ... and with the city of the filter: straight to the price
+    assert "В городе Бухара пока нет" in texts(await h.click(BUYER, "cat:0:bukhara"))
+    assert h.button(BUYER, "Сообщать о новых") == "al:new:bukhara"
+    assert "Шаг 2 из 2. <b>Бухара</b>" in texts(await h.click(BUYER, "al:new:bukhara"))
+    assert h.button(BUYER, "Любая цена") == "al:price:bukhara-0"
     for city in ("tashkent", "samarkand", "bukhara", "andijan", "namangan"):
-        await h.click(BUYER, f"al:price:any.{city}-0")
-    full = await h.click(BUYER, "al:price:any.fergana-0")
+        await h.click(BUYER, f"al:price:{city}-0")
+    full = await h.click(BUYER, "al:price:fergana-0")
     assert "не больше 5 уведомлений" in texts(full) and len(await h.repo.user_alerts(BUYER)) == 5
     assert not [b for c in full for b in buttons_of(c) if "Добавить уведомление" in b.text]
-    assert alerts(await h.click(BUYER, "al:price:any.moscow-0")) == ["Эта кнопка устарела. Откройте раздел заново."]
-
-
-async def test_admin_hears_when_a_screenshot_cannot_be_opened(h, monkeypatch):
-    """Telegram refuses a file id (another bot's, or a lost file): the admin is told, the good ones still come."""
-    from aiogram.exceptions import TelegramBadRequest
-    from aiogram.methods import SendMediaGroup, SendPhoto
-
-    await choose_lang(h, SELLER, "uz")
-    await create_listing(h)
-    await h.click(SELLER, "sl:accept:")
-    await h.click(SELLER, "sl:send:")
-    await choose_lang(h, ADMIN, "ru")
-    await h.repo.db.execute("UPDATE listings SET screenshots=? WHERE id=1", ('["good", "foreign"]',))
-    await h.repo.db.commit()
-    real = h.session.make_request
-
-    async def refuse(bot, method, timeout=None):
-        foreign = isinstance(method, SendMediaGroup) or (isinstance(method, SendPhoto) and method.photo == "foreign")
-        if foreign:
-            raise TelegramBadRequest(method=method, message="Bad Request: wrong file identifier/HTTP URL specified")
-        return await real(bot, method, timeout)
-
-    monkeypatch.setattr(h.session, "make_request", refuse)
-    calls = await h.click(ADMIN, "ad:shot:1:0:")
-    assert [c.photo for c in calls if isinstance(c, SendPhoto)] == ["good"]
-    assert "Не удалось открыть скриншоты объявления №1: 1 из 2" in texts(calls)
+    assert alerts(await h.click(BUYER, "al:price:moscow-0")) == ["Эта кнопка устарела. Откройте раздел заново."]

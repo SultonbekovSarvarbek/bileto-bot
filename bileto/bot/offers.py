@@ -11,13 +11,12 @@ from typing import Any
 
 from aiogram.types import InlineKeyboardMarkup
 
-from ..clubs import club_name
 from ..money import fmt_money
 from ..repo import BUYER, OS, SELLER
 from .callbacks import AdmCb, OfferCb, SafeCb
 from .context import Ctx
 from .notify import Notifier
-from .ui import app_btn, btn, contacts_block, esc, kb, left_text, tg_url
+from .ui import app_btn, btn, contacts_block, esc, kb, tg_url, title_of
 
 ERRORS = ("not_available", "own", "exists", "bad_price", "bad_status", "not_your_turn", "not_found")
 
@@ -36,11 +35,9 @@ def state_key(offer: dict[str, Any], side: str) -> str:
 
 
 def listing_line(ctx: Ctx, listing: dict[str, Any]) -> str:
-    """«Объявление №12 · 1Fit · Ташкент · осталось 5 мес.»"""
-    if listing["kind"] == "promo":
-        return ctx.t("offer.listing_promo", id=listing["id"], tariff=esc(listing["tariff"]))
-    return ctx.t("offer.listing", id=listing["id"], club=esc(club_name(listing["club"])),
-                 city=esc(ctx.i18n.city(ctx.lang, listing["city"])), left=left_text(ctx, listing["end_date"]))
+    """«Объявление №12 · Концерт Севары, 25 декабря… · Ташкент»"""
+    return ctx.t("offer.listing", id=listing["id"], title=esc(title_of(listing["description"], 40)),
+                 city=esc(ctx.i18n.city(ctx.lang, listing["city"])))
 
 
 def render(ctx: Ctx, offer: dict[str, Any], listing: dict[str, Any], side: str,

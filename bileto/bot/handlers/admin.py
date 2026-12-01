@@ -9,16 +9,13 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputMediaPhoto, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from ...money import fmt_money
-from ... import ocr
-from ...clubs import is_fit
 from ...repo import DS, LS, Repo, RepoError
-from ...usage import card_end
 from ...validators import clean_text
 from ..alerts import announce_listing
-from ..callbacks import AdmCb, FitPriceCb
+from ..callbacks import AdmCb
 from ..context import Ctx
 from ..offers import listing_line
 from ..safe import announce as announce_safe, money as deal_money
@@ -94,7 +91,6 @@ async def render_home(ctx: Ctx) -> tuple[str, InlineKeyboardMarkup]:
         [btn(ctx.t("admin.btn.safe", n=deals), A("sdl"))],
         [btn(ctx.t("admin.btn.listings"), A("st"))],
         [btn(ctx.t("admin.btn.stats"), A("stats")), btn(ctx.t("admin.btn.find"), A("find"))],
-        [btn(ctx.t("admin.btn.prices"), FitPriceCb(action="show"))],
     )
 
 
@@ -229,38 +225,6 @@ async def render_list(ctx: Ctx, status: str, page: int) -> tuple[str, InlineKeyb
     )
 
 
-def screen_check(ctx: Ctx, listing: dict) -> list[str]:
-    """For moderation: what the screenshots say and where it differs from the listing."""
-    if not Repo.screenshot_ids(listing) or listing["kind"] == "promo" or not is_fit(listing):
-        return []  # the reader knows only 1Fit's card: other clubs are checked by eye
-    read = Repo.ocr_of(listing)
-    if not read:
-        return [ctx.t("admin.card.ocr_none")] if ocr.available() else []
-    parts = []
-    if read.get("end_date"):
-        parts.append(ctx.t("app.until", date=fmt_date(read["end_date"])))
-    if read.get("tariff_days"):
-        parts.append(ctx.t("sell.screen.tariff_days") + " " + ctx.t(f"app.plan.short.{read['tariff_days']}"))
-    if read.get("freeze_days"):
-        parts.append(ctx.t("sell.screen.freeze_days") + " " + ctx.t("app.freeze_row", days=read["freeze_days"]))
-    if read.get("bonus_days"):
-        parts.append(ctx.t("sell.screen.bonus_days") + " " + ctx.t("app.bonus_row", days=read["bonus_days"]))
-    if read.get("start_date"):
-        parts.append(ctx.t("app.f.start").lower() + " " + fmt_date(read["start_date"]))
-    if read.get("installment"):
-        parts.append(ctx.t("admin.card.ocr_contract",
-                           total=fmt_money(read["contract_total"]) if read.get("contract_total") else "—",
-                           date=fmt_date(read["contract_date"]) if read.get("contract_date") else "—"))
-    if read.get("payments_left"):
-        parts.append(ctx.t("admin.card.ocr_payments", monthly=fmt_money(read.get("monthly_payment") or 0),
-                           left=read["payments_left"]))
-    lines = [ctx.t("admin.card.ocr", read=" · ".join(parts))]
-    diff = ocr.mismatches(read, {**listing, "freeze_days": listing["freeze_days"] or 0, "end_date": card_end(listing)})
-    if diff:
-        lines.append(ctx.t("admin.card.ocr_diff", fields=", ".join(ctx.t(f"sell.screen.{k}") for k in diff)))
-    return lines
-
-
 def _fee_of(ctx: Ctx, listing: dict) -> int:
     """What the seller pays for this listing: the fee set when it was created, today's fee for a free one."""
     return listing["fee_amount"] or ctx.cfg.listing_fee
@@ -273,7 +237,7 @@ async def render_card(ctx: Ctx, listing: dict, back: str = "") -> tuple[str, Inl
         status=status_label(ctx, listing),
         public=listing_public(ctx, listing, listing["id"]),
         name=esc(listing["seller_name"]),
-        phone=esc(listing["seller_phone"] or "—"),  # Mini App sellers are reached through Telegram
+        phone=esc(listing["seller_phone"] or "—"),
         tg=tg_ref(seller, listing["seller_id"]),
         lang=listing["lang"],
         created=fmt_dt(listing["created_at"]),
@@ -287,11 +251,6 @@ async def render_card(ctx: Ctx, listing: dict, back: str = "") -> tuple[str, Inl
         extra = [ctx.t("admin.card.fee_free")]
     if listing["terms_accepted_at"]:
         extra.append(ctx.t("admin.card.terms", date=fmt_dt(listing["terms_accepted_at"])))
-    if listing["promo_code"]:
-        extra.insert(0, ctx.t("admin.card.promo_code", code=esc(listing["promo_code"])))
-    extra[0:0] = screen_check(ctx, listing)
-    if listing["status"] == LS.APPROVED and ctx.repo.is_expired(listing):
-        extra.append(ctx.t("admin.card.expired"))
     if listing["reject_reason"] and listing["status"] == LS.REJECTED:
         extra.append(ctx.t("admin.card.reason", reason=esc(listing["reject_reason"])))
     if listing["status"] == LS.SOLD and listing["sale_reported_at"]:
@@ -311,11 +270,7 @@ async def render_card(ctx: Ctx, listing: dict, back: str = "") -> tuple[str, Inl
         rows.append([btn(ctx.t("admin.fee_received", fee=fmt_money(_fee_of(ctx, listing))), A("fee", id=lid))])
     if st == LS.PENDING:
         rows.append([btn(ctx.t("admin.approve"), A("appr", id=lid))])
-        if listing["description"]:
-            rows.append([btn(ctx.t("admin.approve_nodesc"), A("apprnd", id=lid))])
         rows.append([btn(ctx.t("admin.reject"), A("rej", id=lid))])
-    if listing["screenshot_file_id"]:
-        rows.append([btn(ctx.t("admin.screenshot_btn"), A("shot", id=lid))])
     if counts["buyers"]:
         rows.append([btn(ctx.t("admin.contacts_btn", n=counts["buyers"]), A("cont", id=lid, extra=back))])
     if offers["offers"]:
@@ -359,31 +314,6 @@ async def _show(call: CallbackQuery, text: str, markup: InlineKeyboardMarkup) ->
     except TelegramBadRequest as e:
         if "message is not modified" not in str(e):
             await call.message.answer(text, reply_markup=markup)
-
-
-async def _send_screenshots(message: Message, ctx: Ctx, lid: int, ids: list[str]) -> None:
-    """The listing's screenshots, as an album. A file id Telegram refuses (it belongs to another bot, or
-    the file is gone) must not take the rest with it: they go one by one, and the admin hears what is lost."""
-    caption = ctx.t("admin.screenshot_caption", id=lid)
-    if not ids:
-        await message.answer(ctx.t("admin.no_screenshot"))
-        return
-    if len(ids) > 1:
-        try:
-            await message.answer_media_group([
-                InputMediaPhoto(media=i, caption=caption if n == 0 else None) for n, i in enumerate(ids)])
-            return
-        except TelegramBadRequest as e:
-            log.warning("screenshots of listing %s: the album was refused (%s), sending one by one", lid, e)
-    lost = 0
-    for file_id in ids:
-        try:
-            await message.answer_photo(file_id, caption=caption)
-        except TelegramBadRequest as e:
-            lost += 1
-            log.warning("screenshot of listing %s cannot be sent: %s", lid, e)
-    if lost:
-        await message.answer(ctx.t("admin.screenshot_lost", id=lid, n=lost, total=len(ids)))
 
 
 async def _send(message: Message, view: tuple[str, InlineKeyboardMarkup]) -> None:
@@ -457,11 +387,8 @@ async def _listing_action(call: CallbackQuery, ctx: Ctx, state: FSMContext, noti
     elif a == "offs":
         await call.answer()
         await _show(call, *await render_offers(ctx, listing, extra))
-    elif a == "shot":
-        await call.answer()
-        await _send_screenshots(call.message, ctx, lid, Repo.screenshot_ids(listing))
-    elif a in ("appr", "apprnd"):
-        listing = await repo.approve(lid, ctx.user_id, clear_description=(a == "apprnd"))
+    elif a == "appr":
+        listing = await repo.approve(lid, ctx.user_id)
         await call.answer(ctx.t("admin.approved_ok", id=lid))
         await _show(call, *await render_card(ctx, listing))
         await notifier.user(ctx, listing["seller_id"], lambda u: (u.t("notify.approved", id=lid), None))

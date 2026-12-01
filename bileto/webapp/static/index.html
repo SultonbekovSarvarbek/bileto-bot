@@ -98,7 +98,6 @@ p { margin: 0; }
 .logo-wide::after { content: "Bileto"; }
 :root[data-theme="dark"] .logo-wide::before { box-shadow: 0 0 0 1px var(--line); }
 .splash .tagline { margin-top: 22px; max-width: 300px; padding: 0 16px; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
-.splash .clubs { margin-top: 8px; padding: 0 16px; text-align: center; color: var(--hint); font-size: 13.5px; line-height: 1.4; }
 .splash .spinner { margin-top: 32px; }
 
 /* city filter */
@@ -109,20 +108,8 @@ p { margin: 0; }
 }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .chip .n { opacity: 0.6; margin-left: 5px; }
-.chip .clogo { width: 18px; height: 18px; margin: -3px 6px -3px -6px; vertical-align: middle; }
-/* club logos: the clubs' own pictures, 1Fit as a word mark */
-.clogo { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; overflow: hidden;
-  width: 22px; height: 22px; background: #111; color: #fff; font-size: 9px; font-weight: 700; letter-spacing: -0.02em; }
-.clogo img { width: 100%; height: 100%; object-fit: cover; }
-.clogo.fit { background: #3447F6; }
-.clogo.fit img { object-fit: contain; padding: 0 1px; }  /* 1Fit's mark is a wide pill: fit it whole into the circle */
-.club-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-.club-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.club-grid button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; text-align: left;
-  background: var(--bg); border: 1.5px solid transparent; font-weight: 600; font-size: 14px; min-width: 0; }
-.club-grid button .clogo { width: 36px; height: 36px; font-size: 12px; }
-.club-grid button span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.club-grid button[aria-pressed="true"] { border-color: var(--accent); }
+/* above a listing's title: the «✓ Checked» badge */
+.tag-row { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .legal { font-size: 13px; text-align: center; margin: 0 8px; }
 .legal a { color: inherit; text-decoration: underline; }
 
@@ -130,7 +117,7 @@ p { margin: 0; }
 .item { position: relative; overflow: hidden; display: flex; align-items: stretch; gap: 14px; width: 100%; padding: 15px 16px; }
 .item:active { opacity: 0.6; }
 .item .main { flex: 1; min-width: 0; align-self: center; }
-.item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .item .sub { color: var(--hint); font-size: 13.5px; margin-top: 2px; }
 .item .price {
   position: relative; flex: none; display: flex; flex-direction: column; justify-content: center;
@@ -153,7 +140,7 @@ p { margin: 0; }
 .hero .badge.ptype { margin-top: 10px; }
 .hero .badge.deal { background: var(--ink); color: var(--gold); }
 .hero .badge.fixed { background: rgba(14, 15, 19, 0.1); color: var(--ink); }
-/* a quiet badge: «promo code» */
+/* a quiet badge */
 .badge.inst { background: var(--tint); color: var(--text); }
 /* sold lately: still in the list for a few days, dimmed, with a dark «Sold» badge and no contacts */
 .item.sold { opacity: 0.6; }
@@ -170,7 +157,6 @@ p { margin: 0; }
 .hero .label { font-size: 13.5px; font-weight: 500; opacity: 0.66; }
 .hero .value { font: 800 28px/1.15 var(--display); letter-spacing: -0.03em; margin-top: 4px; }
 .hero .value small { font: 500 15px var(--body); letter-spacing: 0; opacity: 0.66; }
-/* used share of the membership: «Использовано 8 из 12 мес.» + a bar */
 .rows > div { display: flex; justify-content: space-between; gap: 16px; padding: 13px 16px; }
 .rows > div + div { border-top: 1px solid var(--line); }
 .rows .k { color: var(--hint); flex: none; }
@@ -184,15 +170,7 @@ p { margin: 0; }
 #tabs button { position: relative; }
 #tabs .dot { position: absolute; top: 9px; left: calc(50% + 11px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font: 700 11px/17px var(--body); text-align: center; }
 .card > .callout { margin: 0 12px 4px; }  /* a warning inside a card keeps the card's edges */
-/* price advice in the sell form and the per-month cost a buyer compares with 1Fit */
-.advice { display: grid; gap: 8px; padding: 14px 16px 16px; }
-.advice .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 2px 0 4px; padding: 0; }
-.advice .label { font-size: 13px; color: var(--hint); }
-.advice .value { font-size: 20px; font-weight: 700; }
-/* «📦 Вы отдаёте покупателю 53 дн. — до 13 января 2027»: what the price is for — the seller must notice it */
-.advice p.giving { opacity: 1; margin: 2px 0; padding: 11px 13px; border-radius: 13px; background: var(--gold);
-  color: var(--ink); font-size: 15px; font-weight: 700; line-height: 1.35; }
-.advice p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text); opacity: 0.78; }
+
 
 /* buttons */
 .btn {
@@ -226,7 +204,7 @@ a.btn { text-decoration: none; }
 .field .counter { position: absolute; right: 16px; top: 11px; font-size: 12.5px; color: var(--hint); }
 .row { display: flex; align-items: center; gap: 12px; padding: 13px 16px; }
 .row .grow { flex: 1; min-width: 0; }
-.shot-btns { display: flex; gap: 6px; flex: none; }
+
 .row.invalid { box-shadow: inset 0 0 0 2px var(--danger); border-radius: 18px; }
 .check { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; }
 .check input { appearance: none; -webkit-appearance: none; flex: none; width: 24px; height: 24px; margin: 0; border-radius: 8px; border: 2px solid var(--hint); }
@@ -255,7 +233,7 @@ a.btn { text-decoration: none; }
 .spinner { width: 26px; height: 26px; margin: 64px auto; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--mark); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
-/* Full-screen «uploading the screenshot…»: the page waits, nothing can be tapped meanwhile */
+/* Full-screen wait: nothing can be tapped meanwhile */
 .overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 6px; padding: 24px; text-align: center; background: rgba(14, 15, 19, 0.72);
   color: #F4F5F7; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
@@ -307,7 +285,7 @@ body.pushed #toast, body.typing #toast { bottom: calc(var(--safe-b) + 16px); }
 </style>
 </head>
 <body class="gate">
-<main id="view"><div class="splash"><span class="logo-wide"></span><p class="tagline">Покупайте и продавайте абонементы известных фитнес-клубов</p><p class="clubs">1Fit · Ozone · Fitness Embassy · UFC Gym</p><div class="spinner"></div></div></main>
+<main id="view"><div class="splash"><span class="logo-wide"></span><p class="tagline">Покупайте и продавайте билеты на концерты, спектакли и матчи</p><div class="spinner"></div></div></main>
 <nav id="tabs"></nav>
 <div id="toast" role="status"></div>
 
@@ -323,7 +301,7 @@ const S = {
   tab: "catalog",
   stack: [],        // views opened on top of a tab
   rev: 0,           // bumps on every render; stale async results are dropped
-  cat: { city: "", club: "", items: [], total: 0, cities: [], clubs: [], loaded: false },
+  cat: { city: "", items: [], total: 0, cities: [], loaded: false },
   my: null,         // own listings, loaded lazily
   offers: null,     // own price offers (as a buyer and as a seller), loaded with «My» and refreshed while open
   deals: null,      // own safe deals, loaded and refreshed with the offers
@@ -368,8 +346,6 @@ function T(key, vars) {
   return tpl.replace(/\{(\w+)\}/g, (_, k) => (all[k] != null ? all[k] : ""));
 }
 const money = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-// «7 мая 2027»: plain numbers like 07.05.2027 confuse people.
-const dmy = (iso) => { const [y, m, d] = iso.split("-").map(Number); return d + " " + T("app.months").split(",")[m - 1] + " " + y; };
 const city = (code) => T("city." + code);
 
 async function api(method, path, body) {
@@ -548,9 +524,9 @@ function offerRow(o) {
   const l = o.listing;
   return h("button", { class: "card item", type: "button", onclick: () => go({ name: "offer", id: o.id, offer: o }) },
     h("div", { class: "main" },
-      clubTag(l),
+      tag(l),
       h("div", { class: "title" }, T("app.offer.role." + o.side)),
-      h("div", { class: "sub" }, T("app.listing", { id: l.id }) + " · " + city(l.city)),
+      h("div", { class: "sub" }, l.title + " · " + city(l.city)),
       h("span", { class: "badge" + (o.waiting ? " wait" : "") }, T("offer.status." + o.status))),
     h("div", { class: "price num" }, money(o.price), h("small", null, T("app.sum"))));
 }
@@ -608,14 +584,14 @@ function offerView(view, rev) {
                   safeBox(l.id, o.price, (S.deals || []).find((x) => x.listing.id === l.id && x.side === "buyer" && ["requested", "accepted", "paid"].includes(x.status))),
                   h("p", { class: "note" }, "🛡 " + T("app.seller.safety"))] : null,
       h("h2", null, T("app.listing", { id: l.id })),
-      clubTag(l), publicRows(l),
+      tag(l), publicRows(l),
       l.description ? h("div", { class: "card text" }, l.description) : null,
       operatorBtn()),
   ];
 }
 /* ---------------------------------------------------------------- safe deals */
 // «Safe deal through Bileto», the buyer's choice: the money goes to the operator, who pays the seller once
-// the membership is re-registered. The seller says yes or no; the operator does the rest by hand.
+// the ticket is handed over. The seller says yes or no; the operator does the rest by hand.
 function setDeal(d, waiting) {
   if (S.deals) S.deals = S.deals.some((x) => x.id === d.id) ? S.deals.map((x) => (x.id === d.id ? d : x)) : [d].concat(S.deals);
   if (waiting != null) S.waiting = waiting;
@@ -626,9 +602,9 @@ function dealRow(d) {
   const l = d.listing;
   return h("button", { class: "card item", type: "button", onclick: () => go({ name: "deal", id: d.id, deal: d }) },
     h("div", { class: "main" },
-      clubTag(l),
+      tag(l),
       h("div", { class: "title" }, "🛡 " + T("app.offer.role." + d.side)),
-      h("div", { class: "sub" }, T("app.listing", { id: l.id }) + " · " + city(l.city)),
+      h("div", { class: "sub" }, l.title + " · " + city(l.city)),
       h("span", { class: "badge" + (d.waiting ? " wait" : "") }, T("safe.status." + d.status))),
     h("div", { class: "price num" }, money(d.price), h("small", null, T("app.sum"))));
 }
@@ -689,7 +665,7 @@ function dealView(view, rev) {
       h("div", { class: "card" }, h("ol", { class: "steps" }, ["1", "2", "3", "4"].map((i) => h("li", null, T("app.safe.step." + i, v))))),
       h("p", { class: "note", style: "margin-top:0" }, T("app.safe.refund")),
       h("h2", null, T("app.listing", { id: l.id })),
-      clubTag(l), publicRows(l),
+      tag(l), publicRows(l),
       l.description ? h("div", { class: "card text" }, l.description) : null,
       live ? null : operatorBtn()),
   ];
@@ -762,8 +738,8 @@ const skeletonDetail = () => h("div", { "aria-busy": "true", "aria-label": T("ap
     [0, 1, 2].map(() => h("div", null, bar("30%"), bar("35%")))));
 const logo = (big) => h("span", { class: big ? "logo big" : "logo", role: "img", "aria-label": "Bileto" });
 const brand = () => h("header", { class: "brand" }, logo(), h("span", { class: "wordmark" }, "Bileto"));
-// Shown before the texts arrive, so it carries its own: in the language of the last visit, else Telegram's. Clubs: clubs.py.
-const SPLASH = { ru: "Покупайте и продавайте абонементы известных фитнес-клубов", uz: "Машҳур фитнес-клублар абонементларини сотиб олинг ва сотинг" };
+// Shown before the texts arrive, so it carries its own: in the language of the last visit, else Telegram's.
+const SPLASH = { ru: "Покупайте и продавайте билеты на концерты, спектакли и матчи", uz: "Концерт, спектакль ва матчларга чипталарни сотиб олинг ва сотинг" };
 function splashLang() {
   let saved = null;
   try { saved = localStorage.getItem("lang"); } catch (e) { /* storage may be blocked */ }
@@ -771,50 +747,29 @@ function splashLang() {
   return SPLASH[code] ? code : "ru";
 }
 const splash = () => h("div", { class: "splash" }, h("span", { class: "logo-wide", role: "img", "aria-label": "Bileto" }),
-  h("p", { class: "tagline" }, SPLASH[splashLang()]), h("p", { class: "clubs" }, "1Fit · Ozone · Fitness Embassy · UFC Gym"), spinner());
+  h("p", { class: "tagline" }, SPLASH[splashLang()]), spinner());
 
 /* ---------------------------------------------------------------- catalog */
 function listingRow(l, onclick, extra) {
   return h("button", { class: "card item" + (l.sold && !extra ? " sold" : ""), type: "button", onclick },
     h("div", { class: "main" },
-      clubTag(l),
-      h("div", { class: "title" }, isPromo(l) ? l.tariff : leftText(l, "app.left_title")),
-      h("div", { class: "sub" }, city(l.city) + " · " + T("app.until", { date: dmy(l.end_date) })),
-      extra || (l.sold ? soldBadge() : [promoBadge(l), priceBadge(l)])),  // «Negotiable» / «Fixed price» right in the list
+      tag(l),
+      h("div", { class: "title" }, l.title),
+      h("div", { class: "sub" }, city(l.city)),
+      extra || (l.sold ? soldBadge() : priceBadge(l))),  // «Negotiable» / «Fixed price» right in the list
     h("div", { class: "price num" }, money(l.price), h("small", null, T("app.sum"))));
 }
 const soldBadge = () => h("span", { class: "badge sold" }, "✅ " + T("app.sold_badge"));
 const priceBadge = (l) => h("span", { class: "badge ptype " + (l.price_negotiable ? "deal" : "fixed") },
   T(l.price_negotiable ? "app.badge.negotiable" : "app.badge.fixed"));
-const isPromo = (l) => l.kind === "promo";
-// Whose membership: 1Fit, Ozone, Fitness Embassy, UFC Gym. Old listings have no club: they are all 1Fit.
-const clubOf = (l) => l.club || "1fit";
-const clubName = (code) => ((B.vars.clubs || []).find((c) => c.code === code) || { name: "1Fit" }).name;
-function clubLogo(code) {
-  const src = "clubs/" + code + (code === "1fit" ? ".svg" : ".png");
-  return h("span", { class: "clogo" + (code === "1fit" ? " fit" : ""), "aria-hidden": "true" }, h("img", { src, alt: "", loading: "lazy" }));
-}
 // The placement fee is paid. Buyers read it as «Checked»; the seller, in their own listings, as «Paid».
 function verifiedBadge(own) {
   const b = h("span", { class: "vbadge" }, T(own ? "app.paid_badge" : "app.verified"));
   b.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
   return b;
 }
-const clubTag = (l) => isPromo(l) && !l.verified ? null : h("div", { class: "club-tag" },
-  isPromo(l) ? null : clubLogo(clubOf(l)), isPromo(l) ? null : clubName(clubOf(l)), l.verified && !l.sold ? verifiedBadge("status" in l) : null);  // only the seller's own view has a status
-// Months left instead of a tariff name: «12 months» made buyers think they got all 12.
-// «52 дн.» / «7 мес.» from today to an end date — the same rule as the server's remaining().
-function leftFor(endIso) {
-  const days = Math.max(0, Math.round((new Date(endIso) - new Date(new Date().toISOString().slice(0, 10))) / 864e5));
-  return days >= 60 ? Math.max(1, Math.round(days / 30.4375)) + " " + T("app.unit.m") : days + " " + T("app.unit.d");
-}
-// The day after ``n`` more days: 1Fit bonus days start after the date on the card.
-function addDays(iso, n) {
-  if (!iso || !Number(n)) return iso;
-  const t = new Date(iso + "T00:00:00Z");
-  t.setUTCDate(t.getUTCDate() + Number(n));
-  return t.toISOString().slice(0, 10);
-}
+// Above a listing's title: «✓ Checked» once the placement is paid (the seller's own view has a status: «Paid»).
+const tag = (l) => l.verified && !l.sold ? h("div", { class: "tag-row" }, verifiedBadge("status" in l)) : null;
 // «Проверьте объявление»: the seller confirms the summary before it goes to moderation.
 function confirmSheet(title, rows, okText, backText) {
   return new Promise((resolve) => {
@@ -829,19 +784,14 @@ function confirmSheet(title, rows, okText, backText) {
     document.body.append(box);
   });
 }
-const leftText = (l, key) => T(key || "app.left", { n: l.left.n, unit: T("app.unit." + l.left.unit) });
-const promoBadge = (l) => isPromo(l) ? [h("span", { class: "badge ptype inst" }, "🎁 " + T("app.badge.promo")), " "] : null;
-// «5 380 000 сум за 10 мес. вместо 6 330 000»: the whole sum for the days left, next to 1Fit.
-// A price far too low for the whole term («485 000 for 9 months») is flagged, never shown as a −92% bargain.
-const suspicious = (l) => !!(l.month_cost && l.month_cost.suspicious);
 const sumLabel = (l) => T("app.sum") + (l.price_negotiable ? " · " + T("app.negotiable") : "");
 
 async function fetchCatalog(reset) {
   const c = S.cat;
   const offset = reset ? 0 : c.items.length;
-  const data = await api("GET", "catalog?city=" + encodeURIComponent(c.city) + "&club=" + encodeURIComponent(c.club || "") + "&offset=" + offset);
+  const data = await api("GET", "catalog?city=" + encodeURIComponent(c.city) + "&offset=" + offset);
   c.items = reset ? data.items : c.items.concat(data.items);
-  c.total = data.total; c.cities = data.cities; c.city = data.city; c.clubs = data.clubs || []; c.club = data.club || ""; c.loaded = true;
+  c.total = data.total; c.cities = data.cities; c.city = data.city; c.loaded = true;
 }
 
 function catalogView(view, rev) {
@@ -852,34 +802,25 @@ function catalogView(view, rev) {
     return [head, skeletonRows()];
   }
   const pick = (code) => { c.city = code; c.loaded = false; render(); };
-  const pickClub = (code) => { c.club = code; c.loaded = false; render(); };
-  // Clubs first: a buyer looks for their gym, then for the city.
-  // Every club is always there, even without listings yet: buyers see which clubs Bileto covers.
-  const clubCount = (code) => (c.clubs.find((x) => x.code === code) || { count: 0 }).count;
-  const clubChips = h("div", { class: "chips" },
-    h("button", { class: "chip", type: "button", "aria-pressed": String(!c.club), onclick: () => pickClub("") }, T("app.catalog.all_clubs")),
-    (B.vars.clubs || []).map((x) => h("button", { class: "chip", type: "button", "aria-pressed": String(c.club === x.code), onclick: () => pickClub(x.code) },
-      clubLogo(x.code), x.name, clubCount(x.code) ? h("span", { class: "n num" }, clubCount(x.code)) : null)));
   const chips = c.cities.length > 1 || c.city ? h("div", { class: "chips" },
     h("button", { class: "chip", type: "button", "aria-pressed": String(!c.city), onclick: () => pick("") }, T("app.catalog.all")),
     c.cities.map((x) => h("button", { class: "chip", type: "button", "aria-pressed": String(c.city === x.code), onclick: () => pick(x.code) },
       city(x.code), h("span", { class: "n num" }, x.count)))) : null;
-  // «Tell me when one appears»: opens with the club and the city of the filter.
+  // «Tell me when one appears»: opens with the city of the filter.
   const alertBtn = (ghost) => h("button", { class: ghost ? "btn ghost" : "btn", type: "button",
-    onclick: () => go({ name: "alerts", club: c.club, city: c.city }) }, "🔔 " + T("app.alerts.btn"));
+    onclick: () => go({ name: "alerts", city: c.city }) }, "🔔 " + T("app.alerts.btn"));
   if (!c.items.length) {
-    return [head, clubChips, chips, h("div", { class: "empty" }, h("p", null, T("app.catalog.empty")), alertBtn(), operatorBtn())];
+    return [head, chips, h("div", { class: "empty" }, h("p", null, T("app.catalog.empty")), alertBtn(), operatorBtn())];
   }
   const more = c.items.length < c.total
     ? h("button", { class: "btn ghost", type: "button", onclick: (e) => busy(e.currentTarget, async () => { await fetchCatalog(false); render(); }) }, T("app.catalog.more"))
     : null;
   const rows = c.items.map((l) => listingRow(l, () => go({ name: "listing", id: l.id })));
-  return [head, clubChips, chips, h("div", { class: "stack" }, rows, more, alertBtn(true))];
+  return [head, chips, h("div", { class: "stack" }, rows, more, alertBtn(true))];
 }
 
 /* ---------------------------------------------------------------- alerts */
-// The buyer's club, city and top price: the bot writes in the chat the moment such a listing is published
-// or its price comes down to theirs.
+// The buyer's city and top price: the bot writes in the chat the moment such a listing is published.
 function alertsView(view, rev) {
   const head = [h("h1", null, "🔔 " + T("app.alerts.title")), h("p", { class: "note", style: "margin:0 4px 16px" }, T("app.alerts.intro"))];
   if (!view.data) {
@@ -887,26 +828,21 @@ function alertsView(view, rev) {
     return [...head, skeletonRows(1)];
   }
   const items = view.data.items;
-  const clubName = (code) => ((B.vars.clubs || []).find((x) => x.code === code) || { name: code }).name;
-  const label = (a) => (a.club ? clubName(a.club) + " · " : "") + (a.city ? city(a.city) : T("app.alerts.any_city")) + " · "
+  const label = (a) => (a.city ? city(a.city) : T("app.alerts.any_city")) + " · "
     + (a.max_price ? T("app.alerts.up_to", { price: money(a.max_price) }) : T("app.alerts.any_price"));
   const citySel = h("select", null, h("option", { value: "" }, T("app.alerts.any_city")),
     B.cities.concat(view.city && !B.cities.includes(view.city) ? [view.city] : []).map((c) => h("option", { value: c }, city(c))));
   citySel.value = view.city || "";
   citySel.addEventListener("change", () => { view.city = citySel.value; });
-  const clubSel = h("select", null, h("option", { value: "" }, T("app.alerts.any_club")),
-    (B.vars.clubs || []).map((x) => h("option", { value: x.code }, x.name)));
-  clubSel.value = view.club || "";
-  clubSel.addEventListener("change", () => { view.club = clubSel.value; });
   const price = h("input", { type: "text", inputMode: "numeric", placeholder: T("app.alerts.price_ph"), value: view.price ? money(view.price) : "" });
   price.addEventListener("input", () => {
     view.price = Number(price.value.replace(/\D/g, "")) || 0;
     price.value = view.price ? money(view.price) : "";
   });
-  const fields = { club: field(T("app.alerts.club"), clubSel), city: field(T("app.f.city"), citySel), max_price: field(T("app.alerts.price"), price, { hint: T("app.alerts.price_hint") }) };
+  const fields = { city: field(T("app.f.city"), citySel), max_price: field(T("app.alerts.price"), price, { hint: T("app.alerts.price_hint") }) };
   const save = (e) => busy(e.currentTarget, async () => {
     try {
-      view.data = await api("POST", "alerts", { club: view.club || "", city: view.city || "", max_price: view.price || null });
+      view.data = await api("POST", "alerts", { city: view.city || "", max_price: view.price || null });
     } catch (err) {
       if (err.field) { showFieldError(fields, err); return; }
       throw err;
@@ -919,29 +855,20 @@ function alertsView(view, rev) {
       h("div", { class: "grow" }, label(a)),
       h("button", { class: "btn small danger", type: "button", onclick: (e) => remove(a, e) }, T("app.alerts.delete"))))) : null,
     items.length < view.data.max ? h("div", { class: "stack" },
-      h("div", { class: "card" }, fields.club, fields.city, fields.max_price),
+      h("div", { class: "card" }, fields.city, fields.max_price),
       h("button", { class: "btn", type: "button", onclick: save }, T("app.alerts.save"))) : h("p", { class: "note" }, T("app.alerts.full")),
   ];
 }
 
 function publicRows(l) {
   return h("div", { class: "card rows" },
-    h("div", null, h("span", { class: "k" }, T("app.f.city")), h("span", { class: "v" }, city(l.city))),
-    isPromo(l)
-      ? h("div", null, h("span", { class: "k" }, T("app.f.what_promo")), h("span", { class: "v" }, l.tariff))
-      : h("div", null, h("span", { class: "k" }, T("app.f.time_left")), h("span", { class: "v num" }, leftText(l))),
-    h("div", null, h("span", { class: "k" }, T(isPromo(l) ? "app.f.date_promo" : "app.f.date")), h("span", { class: "v num" }, dmy(l.end_date))),
-    l.freeze_days ? h("div", null, h("span", { class: "k" }, "❄️ " + T("app.f.freeze_short")),
-      h("span", { class: "v num" }, T("app.freeze_row", { days: l.freeze_days }))) : null,
-    !isPromo(l) && l.bonus_days ? h("div", null, h("span", { class: "k" }, "🎁 " + T("app.f.bonus_short")),
-      h("span", { class: "v num" }, T("app.bonus_row", { days: l.bonus_days }))) : null,
-  );
+    h("div", null, h("span", { class: "k" }, T("app.f.city")), h("span", { class: "v" }, city(l.city))));
 }
 function priceHero(l) {
   return h("div", { class: "card hero" },
     h("div", { class: "label" }, T("app.f.price")),
     h("div", { class: "value num" }, money(l.price) + " ", h("small", null, T("app.sum"))),
-    promoBadge(l), priceBadge(l));
+    priceBadge(l));
 }
 
 function listingView(view, rev) {
@@ -955,10 +882,10 @@ function listingView(view, rev) {
   const l = view.data.listing;
   return [
     h("h1", null, T("app.listing", { id: l.id })),
-    clubTag(l),
+    tag(l),
     h("div", { class: "stack" },
+      h("div", { class: "card text" }, l.description),
       priceHero(l), publicRows(l),
-      l.description ? h("div", { class: "card text" }, l.description) : null,
       // sold: the listing stays a few days to show deals happen here, but nobody calls the seller any more
       l.sold ? h("div", { class: "callout" }, T("app.sold_note")) : h("h2", null, T("app.seller.title")),
       // the seller's name and contacts, then the buttons: «Offer my price» first, then Telegram and «Call»
@@ -993,325 +920,78 @@ function showFieldError(fields, err) {
 
 function newDraft(l) {
   return l
-    ? { id: l.id, city: l.city, tariff: l.tariff, end_date: l.card_end_date || l.end_date, bonus: l.bonus_days ? String(l.bonus_days) : "", start_date: l.start_date || "", price: String(l.price), negotiable: !!l.price_negotiable, description: l.description,
-        kind: l.kind, club: clubOf(l), code: l.promo_code || "", plan: B.limits.plans.includes(l.tariff_days) ? l.tariff_days : null,
-        freeze: !!l.freeze_days, freezeDays: l.freeze_days ? String(l.freeze_days) : "",
-        name: l.seller_name, phone: l.seller_phone, shots: l.screenshot_count ? ["keep"] : [], keptShots: l.screenshot_count || 0,  // earlier screenshots stay attached
-        fee: l.fee_due ? l.fee : 0 }  // paid once, edited for free
-    : { id: null, city: "", tariff: "", end_date: "", bonus: "", start_date: "", price: "", negotiable: false, description: "", kind: B.vars.promo_enabled ? null : "membership", club: null, code: "", plan: null, freeze: false, freezeDays: "", name: B.user.name, phone: B.user.phone, shots: [], keptShots: 0, fee: B.vars.fee };
+    ? { id: l.id, description: l.description, price: String(l.price), negotiable: !!l.price_negotiable, city: l.city,
+        name: l.seller_name, phone: l.seller_phone, fee: l.fee_due ? l.fee : 0 }  // paid once, edited for free
+    : { id: null, description: "", price: "", negotiable: false, city: "", name: B.user.name, phone: B.user.phone, fee: B.vars.fee };
 }
 
-function sellForm(d, onDone, onKind) {
+// The whole listing is three answers: what the ticket is, what it costs, which city. Then the seller's contacts.
+function sellForm(d, onDone) {
   const L = B.limits;
-  const bind = (el, key, clean) => { el.addEventListener("input", () => { d[key] = clean ? clean(el) : el.value; }); return el; };
+  const bind = (el, key) => { el.addEventListener("input", () => { d[key] = el.value; }); return el; };
 
-  const citySel = bind(h("select", { required: true },
+  const counter = h("span", { class: "counter num" });
+  const desc = bind(h("textarea", { maxLength: L.desc_max, rows: 5, placeholder: T("app.sell.desc_ph"), value: d.description }), "description");
+  const drawCounter = () => { counter.textContent = desc.value.length + "/" + L.desc_max; };
+  desc.addEventListener("input", drawCounter);
+
+  const price = h("input", { type: "text", inputMode: "numeric", placeholder: "500 000", value: d.price ? money(d.price) : "" });
+  price.addEventListener("input", () => {
+    d.price = price.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 9);
+    price.value = d.price ? money(d.price) : "";
+  });
+  const negotiable = h("input", { type: "checkbox", checked: d.negotiable });
+  negotiable.addEventListener("change", () => { d.negotiable = negotiable.checked; });
+  const negotiableRow = h("label", { class: "check" }, negotiable, h("span", null, T("app.sell.negotiable")));
+
+  const citySel = h("select", { required: true },
     h("option", { value: "", disabled: true, hidden: true }, T("app.sell.city_ph")),
-    B.cities.map((c) => h("option", { value: c }, city(c)))), "city");
+    B.cities.map((c) => h("option", { value: c }, city(c))));
   citySel.value = d.city;
   citySel.addEventListener("change", () => { d.city = citySel.value; setError(fields.city, ""); });
-  const tariff = bind(h("input", { type: "text", maxLength: L.tariff_max, placeholder: T("app.sell.what_promo_ph"), value: d.tariff }), "tariff");
-  const date = bind(h("input", { type: "date", min: L.date_min, max: L.date_max, value: d.end_date }), "end_date");
-  date.addEventListener("change", () => { d.end_date = date.value; loadAdvice(); });
-  // The end date comes from the screenshot of the 1Fit card: shown as read, typed only when it was not read
-  // or the seller taps «Correct» (typed dates were the mistakes: «до 11.09.2027» next to a card «до 18.04.2027»).
-  const dateShot = h("div", { class: "row" });
-  const drawDate = () => {
-    const locked = d.kind === "membership" && d.dateFromShot && d.end_date;
-    date.hidden = !!locked;
-    dateShot.hidden = !locked;
-    if (locked) {
-      dateShot.replaceChildren(h("div", { class: "grow num" }, "📸 " + T("app.sell.date_from_shot", { date: dmy(d.end_date) })),
-        h("button", { class: "btn small ghost", type: "button", onclick: () => { d.dateFromShot = false; drawDate(); date.focus(); } },
-          T("app.sell.date_fix")));
-    }
-  };
-
-  // What is sold: a membership or a promo code. Fixed once listed.
-  const kindErr = h("div", { class: "err", hidden: true });
-  const kindSeg = h("div", { class: "seg", role: "group", "aria-label": T("app.f.kind") },
-    ["membership", "promo"].map((k) => h("button", { type: "button", "data-kind": k, onclick: () => {
-      d.kind = k; setError(fields.kind, ""); drawKind();
-    } }, T("app.kind." + k))));
-  const kindWrap = h("div", { class: "field" }, h("span", null, T("app.f.kind")), kindSeg, kindErr);
-  kindWrap.error = kindErr;
-  const code = bind(h("input", { type: "text", maxLength: 40, autocomplete: "off", autocapitalize: "characters", spellcheck: false, value: d.code }), "code");
-
-  // Whose membership: picked first. Only 1Fit has its bonus days and a worked-out price.
-  const fit = () => d.kind === "membership" && d.club === "1fit";
-  const clubErr = h("div", { class: "err", hidden: true });
-  const clubGrid = h("div", { class: "club-grid", role: "group", "aria-label": T("app.f.club") },
-    (B.vars.clubs || []).map((c) => h("button", { type: "button", "data-club": c.code, onclick: () => {
-      if (d.club === c.code) return;
-      d.club = c.code; setError(fields.club, "");
-      if (c.code !== "1fit") { d.bonus = ""; bonus.value = ""; }
-      drawKind();
-    } }, clubLogo(c.code), h("span", null, c.name))));
-  const clubWrap = h("div", { class: "field" }, h("span", null, T("app.f.club")), clubGrid,
-    h("div", { class: "hint" }, T("app.sell.club_hint")), clubErr);
-  clubWrap.error = clubErr;
-  const drawClub = () => clubGrid.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(d.club === b.dataset.club)));
-
-  const digitsInput = (key, max, placeholder) => {
-    const el = h("input", { type: "text", inputMode: "numeric", placeholder, value: d[key] ? (max > 3 ? money(d[key]) : d[key]) : "" });
-    el.addEventListener("input", () => {
-      d[key] = el.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, max);
-      el.value = d[key] ? (max > 3 ? money(d[key]) : d[key]) : "";
-    });
-    return el;
-  };
-  // Unused freeze days go to the buyer with the membership.
-  const freeze = h("input", { type: "checkbox", checked: d.freeze });
-  const freezeRow = h("label", { class: "check" }, freeze, h("span", null, "❄️ " + T("app.f.freeze")));
-  const freezeDays = digitsInput("freezeDays", 3, "20");
-  freeze.addEventListener("change", () => { d.freeze = freeze.checked; drawFreeze(); });
-  // 1Fit bonus days start after the card's end date: the buyer gets them on top, the price counts them.
-  const bonus = digitsInput("bonus", 3, "60");
-  bonus.addEventListener("input", () => loadAdvice());
-  const realEnd = () => addDays(d.end_date, fit() ? d.bonus : 0);
 
   // The contacts every buyer sees: the name and phone typed here, Telegram from the seller's profile.
   const name = bind(h("input", { type: "text", autocomplete: "name", maxLength: L.name_max, value: d.name || "" }), "name");
   const phone = bind(h("input", { type: "tel", autocomplete: "tel", inputMode: "tel", placeholder: "+998 90 123 45 67", value: d.phone || "" }), "phone");
   const tgName = B.user.username ? "@" + B.user.username : T("app.sell.no_username");
-  const price = h("input", { type: "text", inputMode: "numeric", placeholder: "2 000 000", value: d.price ? money(d.price) : "" });
-  const setPrice = (digits) => {
-    d.price = digits;
-    price.value = digits ? money(digits) : "";
-    drawAdviceCheck();
-  };
-  price.addEventListener("input", () => setPrice(price.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 9)));
 
-  // Recommended price: asked from the server whenever the end date or the bonus days change.
-  let advice = null, adviceReq = 0, adviceTimer;
-  const adviceCard = h("div", { class: "card advice", hidden: true });
-  const priceWarn = h("div", { class: "callout bad", hidden: true });  // inside the price card
-  const drawAdviceCheck = () => {
-    if (!autoPrice()) { priceWarn.hidden = true; return; }  // the seller's own price: no limits, no hints
-    const p = Number(d.price);
-    let text = "";
-    if (advice && p && advice.max && p > advice.max) text = T("app.advice.max", { max: money(advice.max) });
-    else if (advice && p && advice.max && p < advice.min) text = T("app.advice.low");
-    priceWarn.textContent = text;
-    priceWarn.hidden = !text;
-  };
-  // AUTO_PRICE: a membership costs the recommended price; the card shows it instead of a price field.
-  const autoPrice = () => B.vars.auto_price && fit();
-  const drawAuto = () => {
-    adviceCard.hidden = false;
-    if (!advice) {
-      adviceCard.replaceChildren(h("div", { class: "label" }, "💰 " + T("app.sell.price_auto")),
-        h("p", null, T("app.sell.price_auto_wait")));
-      return;
-    }
-    adviceCard.replaceChildren(...[
-      h("div", { class: "label" }, "💰 " + T("app.sell.price_auto")),
-      h("div", { class: "row" }, h("div", { class: "value num" }, money(advice.recommended) + " " + T("app.sum"))),
-      d.end_date ? h("p", { class: "giving num" }, "📦 " + T("app.sell.giving", { left: leftFor(realEnd()), date: dmy(realEnd()) })) : null,
-      h("p", null, T("app.sell.price_auto_hint")),
-      h("p", null, T("app.advice.text", { total: money(advice.total), fit_total: money(advice.fit_total), left: d.end_date ? leftFor(realEnd()) : "", saving: advice.saving })),
-    ].filter(Boolean));
-  };
-  const drawAdvice = () => {
-    if (autoPrice()) {
-      setPrice(advice ? String(advice.recommended) : "");
-      drawAuto();
-      return;
-    }
-    // a suggestion from 1Fit's prices today: «Set» takes it, or the seller types their own
-    const show = fit() && !!advice;
-    adviceCard.hidden = !show;
-    if (!show) { drawAdviceCheck(); return; }
-    const use = h("button", { class: "btn small", type: "button", onclick: () => { setPrice(String(advice.recommended)); haptic("success"); } },
-      T("app.advice.use"));
-    adviceCard.replaceChildren(...[  // the DOM call would print absent parts as «null»: drop them
-      h("div", { class: "label" }, "💡 " + T("app.advice.title")),
-      h("div", { class: "row" }, h("div", { class: "value num" }, money(advice.recommended) + " " + T("app.sum")), use),
-      h("p", null, T("app.advice.text", { total: money(advice.total), fit_total: money(advice.fit_total), left: d.end_date ? leftFor(realEnd()) : "", saving: advice.saving })),
-      h("p", { class: "hint" }, T("app.advice.own"))].filter(Boolean));
-    drawAdviceCheck();
-  };
-  const loadAdvice = () => {
-    clearTimeout(adviceTimer);
-    adviceTimer = setTimeout(async () => {
-      if (!fit() || !d.end_date) { advice = null; drawAdvice(); return; }
-      const req = ++adviceReq;
-      try {
-        const res = await api("POST", "advice", { end_date: d.end_date, bonus_days: d.bonus || 0 });
-        if (req === adviceReq) { advice = res.advice; drawAdvice(); }
-      } catch (e) { /* no advice is fine: the form still works */ }
-    }, 250);
-  };
-  const negotiable = h("input", { type: "checkbox", checked: d.negotiable });
-  negotiable.addEventListener("change", () => { d.negotiable = negotiable.checked; });
-  const negotiableRow = h("label", { class: "check" }, negotiable, h("span", null, T("app.sell.negotiable")));
   // A new listing: the seller ticks «I accept the offer and the commission of a safe deal» before sending.
   const accept = h("input", { type: "checkbox", checked: !!d.accept });
-  const acceptFee = h("span");
   const acceptRow = h("label", { class: "check" }, accept, h("span", null, T("app.sell.accept"), " ",
-    docLink("offer", "app.legal.offer_link"), " " + T("app.legal.and") + " ", docLink("terms", "app.legal.terms_link"), ". ", acceptFee));
+    docLink("offer", "app.legal.offer_link"), " " + T("app.legal.and") + " ", docLink("terms", "app.legal.terms_link"), ". ",
+    T("app.sell.accept_commission", { percent: B.vars.commission })));
   accept.addEventListener("change", () => { d.accept = accept.checked; acceptRow.classList.remove("invalid"); });
-  const drawAccept = () => { acceptFee.textContent = T("app.sell.accept_commission",
-    { percent: d.kind === "promo" ? B.vars.promo_commission : B.vars.commission }); };
-
-  const counter = h("span", { class: "counter num" });
-  const desc = bind(h("textarea", { maxLength: L.desc_max, placeholder: T("app.sell.desc_ph"), value: d.description }), "description");
-  const drawCounter = () => { counter.textContent = desc.value.length + "/" + L.desc_max; };
-  desc.addEventListener("input", drawCounter);
-
-
-  // Screenshots of the 1Fit membership card (up to 3): uploaded right away, the form keeps signed references.
-  // Only the admin sees them. What Tesseract reads off them (end date, freeze and bonus days) fills the empty fields.
-  const MAX_SHOTS = 3;
-  const pendingReads = [];  // read before the club was picked: applied once it is 1Fit
-  // A phone screenshot is a 2–5 MB PNG and goes up twice (to us, then to Telegram): sent as a JPEG no wider
-  // than 1600 px it is several times lighter and reads the same. Anything that goes wrong: the file as it is.
-  const shrink = (one) => new Promise((resolve) => {
-    const url = URL.createObjectURL(one), img = new Image();
-    const done = (out) => { URL.revokeObjectURL(url); resolve(out || one); };
-    img.onerror = () => done();
-    img.onload = () => {
-      try {
-        const k = Math.min(1, 1600 / img.naturalWidth, 4800 / img.naturalHeight);
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-        const g = c.getContext("2d");
-        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);  // a transparent PNG must not turn black
-        g.drawImage(img, 0, 0, c.width, c.height);
-        c.toBlob((blob) => done(blob && blob.size < one.size ? blob : null), "image/jpeg", 0.9);
-      } catch (e) { done(); }
-    };
-    img.src = url;
-  });
-  const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true });
-  const shotRow = h("div", { class: "row" });
-  const shotCount = () => d.shots.reduce((n, s) => n + (s === "keep" ? d.keptShots : 1), 0);
-  const drawShot = (loading) => {
-    shotRow.classList.remove("invalid");
-    const n = shotCount();
-    shotRow.replaceChildren(
-      h("div", { class: "grow" }, h("div", null, "🔒 " + T("app.sell.shots", { n, max: MAX_SHOTS })),
-        h("div", { class: "small muted" }, loading ? T("app.sell.shot_loading")
-          : T((B.vars.shot_required ? "app.sell.shots_hint_required" : "app.sell.shots_hint") + (B.vars.ocr ? "" : "_plain")))),
-      loading ? "" : h("div", { class: "shot-btns" },
-        n ? h("button", { class: "btn small danger", type: "button", onclick: () => { d.shots = []; pendingReads.length = 0; drawShot(); } }, T("app.sell.shot_remove")) : null,
-        n < MAX_SHOTS ? h("button", { class: "btn small", type: "button", onclick: () => file.click() }, T("app.sell.shot_add")) : null));
-  };
-  const applyRead = (read) => {
-    if (!fit()) { pendingReads.push(read); return; }  // the reader knows 1Fit's card only: kept until 1Fit is picked
-    const filled = [];
-    // The card's date wins over an empty or earlier-read one, never over a date the seller corrected by hand.
-    if (read.end_date && d.kind === "membership" && (!d.end_date || d.dateFromShot)) {
-      d.end_date = date.value = read.end_date; d.dateFromShot = true; drawDate(); filled.push(T("app.f.date"));
-    } else if (read.end_date && !d.end_date) { d.end_date = date.value = read.end_date; filled.push(T("app.f.date")); }
-    if (read.freeze_days && !d.freeze) {
-      d.freeze = freeze.checked = true; d.freezeDays = freezeDays.value = String(read.freeze_days);
-      drawFreeze(); filled.push(T("app.f.freeze_short"));
-    }
-    if (read.bonus_days && !d.bonus && d.kind === "membership") {
-      d.bonus = bonus.value = String(read.bonus_days); filled.push(T("app.f.bonus_short"));
-    }
-    if (filled.length) { loadAdvice(); toast(T("app.sell.shot_filled", { fields: filled.join(", ") })); }
-  };
-  file.addEventListener("change", async () => {
-    const picked = [...file.files].slice(0, MAX_SHOTS - shotCount());
-    file.value = "";
-    if (!picked.length) return;
-    const sub = T(B.vars.ocr ? "app.sell.shot_wait_read" : "app.sell.shot_wait_plain");
-    const wait = overlay(T("app.sell.shot_wait", { n: 1, total: picked.length }), sub);
-    drawShot(true);
-    try {
-      for (const [i, one] of picked.entries()) {
-        wait.set(T("app.sell.shot_wait", { n: i + 1, total: picked.length }), sub);
-        try {
-          const body = new FormData();
-          body.append("file", await shrink(one), "screenshot.jpg");
-          const res = await api("POST", "screenshot", body);
-          d.shots.push({ file_id: res.file_id, sig: res.sig });
-          if (res.read) applyRead(res.read);
-        } catch (err) { haptic("error"); toast(err.message); }
-      }
-    } finally {
-      wait.close();
-      drawShot();
-    }
-  });
 
   const fields = {
-    screenshot: shotRow,
-    kind: kindWrap,
-    club: clubWrap,
-    promo_code: field(T("app.f.code"), code, { hint: "🔒 " + T("app.sell.code_hint") }),
-    city: field(T("app.f.city"), citySel),
-    tariff: field(T("app.f.what_promo"), tariff),
-    end_date: field(T("app.f.date"), date, { extra: dateShot }),
-    freeze_days: field(T("app.f.freeze_days"), freezeDays),
-    bonus_days: field("🎁 " + T("app.f.bonus"), bonus, { hint: T("app.f.bonus_hint") }),
-    price: field(T("app.f.price"), price, { hint: T("app.sell.price_hint") }),
     description: field(T("app.f.desc"), desc, { extra: counter }),
+    price: field(T("app.f.price"), price, { hint: T("app.sell.price_hint") }),
+    city: field(T("app.f.city"), citySel),
     name: field(T("app.f.name"), name),
     phone: field(T("app.f.phone"), phone, { hint: T("app.sell.contacts_hint", { tg: tgName }) }),
     accept: acceptRow,
   };
-  const priceHint = fields.price.querySelector(".hint");
-  const label = (wrap) => wrap.querySelector("span");
-  const clubCard = h("div", { class: "card" }, fields.club);
-  const freezeCard = h("div", { class: "card" }, freezeRow, fields.freeze_days, fields.bonus_days);
-  const drawFreeze = () => { fields.freeze_days.hidden = !d.freeze; };
-  const drawPriceMode = () => { fields.price.hidden = autoPrice(); };
-  const drawPriceHint = () => { priceHint.textContent = T(d.kind === "promo" ? "app.sell.price_hint_promo" : "app.sell.price_hint"); };
-  const drawKind = () => {
-    const promo = d.kind === "promo";
-    kindSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(d.kind === b.dataset.kind)));
-    fields.kind.hidden = !!d.id;  // an existing listing keeps what it sells
-    fields.promo_code.hidden = !promo;
-    clubCard.hidden = promo;
-    drawClub();
-    freezeCard.hidden = promo;
-    fields.bonus_days.hidden = !fit();
-    drawFreeze(); drawPriceMode(); drawDate();
-    fields.tariff.hidden = !promo;  // only a promo code says what it gives
-    label(fields.end_date).textContent = T(promo ? "app.f.date_promo" : "app.f.date");
-    drawPriceHint(); drawAccept(); loadAdvice();
-    if (fit() && pendingReads.length) pendingReads.splice(0).forEach((read) => applyRead(read));
-    if (onKind) onKind(d.kind);
-  };
-  // What the seller confirms: what is given away, for how much, and how buyers reach them.
-  const summaryRows = () => {
-    const p = Number(d.price), membership = d.kind === "membership";
-    return [
-      membership ? [T("app.f.club"), clubName(d.club)] : [T("app.f.what_promo"), d.tariff],
-      d.end_date ? [membership ? "📦 " + T("app.confirm.giving") : T("app.f.date_promo"),
-        membership ? T("app.confirm.giving_v", { left: leftFor(realEnd()), date: dmy(realEnd()) }) : dmy(d.end_date), membership] : null,
-      membership ? ["❄️ " + T("app.f.freeze_short"), d.freeze ? T("app.freeze_row", { days: d.freezeDays }) : T("app.confirm.none")] : null,
-      fit() && Number(d.bonus) ? ["🎁 " + T("app.f.bonus_short"), T("app.bonus_row", { days: d.bonus })] : null,
-      [T("app.f.price"), money(p) + " " + T("app.sum") + (d.negotiable ? " · " + T("app.negotiable") : ""), true],
-      ["📢 " + T("app.my.contacts"), [d.name, d.phone, B.user.username ? "@" + B.user.username : null].filter(Boolean).join(", ")],
-      ["🔒 " + T("app.confirm.shots"), String(shotCount())],
-      d.fee ? ["💳 " + T("app.sell.pay_label"), money(d.fee) + " " + T("app.sum"), true] : null,
-    ];
-  };
+  // What the seller confirms: what is sold, for how much, where, and how buyers reach them.
+  const brief = (text) => { const t = text.trim().replace(/\s+/g, " "); return t.length > 90 ? t.slice(0, 90) + "…" : t; };
+  const summaryRows = () => [
+    ["🎟 " + T("app.f.desc"), brief(d.description)],
+    [T("app.f.price"), money(Number(d.price)) + " " + T("app.sum") + (d.negotiable ? " · " + T("app.negotiable") : ""), true],
+    [T("app.f.city"), d.city ? city(d.city) : ""],
+    ["📢 " + T("app.my.contacts"), [d.name, d.phone, B.user.username ? "@" + B.user.username : null].filter(Boolean).join(", ")],
+    d.fee ? ["💳 " + T("app.sell.pay_label"), money(d.fee) + " " + T("app.sum"), true] : null,
+  ];
   const submit = h("button", { class: "btn", type: "submit" }, T("app.sell.submit"));
   const form = h("form", { class: "stack", novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     if (submit.disabled) return;
-    if (!d.kind) { showFieldError(fields, { field: "kind", message: T("app.err.kind") }); return; }
-    if (d.kind === "membership" && !d.club) { showFieldError(fields, { field: "club", message: T("app.err.club") }); return; }
-    if (d.kind === "membership" && d.freeze && !Number(d.freezeDays)) { showFieldError(fields, { field: "freeze_days", message: T("app.err.freeze_days") }); return; }
-    if (B.vars.shot_required && !shotCount()) { shotRow.classList.add("invalid"); showFieldError(fields, { field: "screenshot", message: T("app.err.shot_required") }); return; }
+    if (!d.city) { showFieldError(fields, { field: "city", message: T("app.err.city") }); return; }
     if (!d.id && !d.accept) { showFieldError(fields, { field: "accept", message: T("app.err.accept") }); return; }
     if (!(await confirmSheet(T("app.confirm.title"), summaryRows().filter(Boolean),
       T("app.confirm.ok"), T("app.confirm.back")))) return;
     submit.disabled = true;
-    const body = { city: d.city, tariff: d.kind === "promo" ? d.tariff : null, tariff_days: null,
-                   club: d.kind === "membership" ? d.club : null,
-                   freeze_days: d.kind === "membership" && d.freeze ? d.freezeDays : 0, end_date: d.end_date,
-                   bonus_days: fit() ? d.bonus || 0 : 0, start_date: null, price: d.price, price_negotiable: d.negotiable,
-                   kind: d.kind, promo_code: d.kind === "promo" ? d.code : null,
-                   description: d.description, name: d.name, phone: d.phone, screenshots: d.shots, accept: !!d.accept };
-    const send = () => (d.id ? api("PUT", "listings/" + d.id, body) : api("POST", "listings", body));
+    const body = { description: d.description, price: d.price, price_negotiable: d.negotiable, city: d.city,
+                   name: d.name, phone: d.phone, accept: !!d.accept };
     try {
-      const res = await send();
+      const res = await (d.id ? api("PUT", "listings/" + d.id, body) : api("POST", "listings", body));
       B.user = Object.assign({}, B.user, { name: (d.name || "").trim(), phone: (d.phone || "").trim() });
       haptic("success");
       // Saved; an unpaid one goes to moderation once the fee is paid: on to the payment screen.
@@ -1323,14 +1003,9 @@ function sellForm(d, onDone, onKind) {
       showFieldError(fields, err);
     }
   } },
-    d.id || !B.vars.promo_enabled ? null : h("div", { class: "card" }, fields.kind),
-    clubCard,
-    h("div", { class: "card" }, shotRow, file),
-    h("div", { class: "card" }, fields.city, fields.tariff_days, fields.tariff, fields.end_date, fields.promo_code),
-    freezeCard,
-    adviceCard,
-    h("div", { class: "card" }, fields.price, priceWarn, negotiableRow),
     h("div", { class: "card" }, fields.description),
+    h("div", { class: "card" }, fields.price, negotiableRow),
+    h("div", { class: "card" }, fields.city),
     h("h2", null, T("app.sell.contacts")),
     h("div", { class: "card" }, fields.name, fields.phone),
     !d.id && B.vars.instagram ? h("div", { class: "card stack", style: "padding:14px 16px" },
@@ -1340,7 +1015,7 @@ function sellForm(d, onDone, onKind) {
       } }, T("app.sell.instagram_btn"))) : null,
     d.id ? null : h("div", { class: "card" }, acceptRow),
     submit);
-  drawCounter(); drawKind(); drawShot();
+  drawCounter();
   return form;
 }
 
@@ -1383,17 +1058,11 @@ function payView(view) {
 }
 function sellView() {
   if (!S.draft) S.draft = newDraft(null);
-  // The title and the intro follow the choice: a membership or a promo code.
-  const title = h("h1"), intro = h("p", { class: "note", style: "margin:0 4px 14px" });
-  const onKind = (kind) => {
-    const key = kind === "promo" ? "promo" : kind === "membership" ? "membership" : "any";
-    title.textContent = T("app.sell.title_" + key);
-    intro.textContent = T("app.sell.intro_" + key);
-  };
   // Placing a listing is paid: say how much before the seller fills anything in.
   const fee = B.vars.fee ? h("div", { class: "callout", style: "margin:0 0 14px" },
     T(B.vars.pay_manual ? "app.sell.fee_manual" : "app.sell.fee", { fee: money(B.vars.fee) })) : null;
-  return [title, fee, intro, sellForm(S.draft, afterSubmit, onKind)];
+  return [h("h1", null, T("app.sell.title")), fee,
+          h("p", { class: "note", style: "margin:0 4px 14px" }, T("app.sell.intro")), sellForm(S.draft, afterSubmit)];
 }
 function editView(view) {
   if (!view.draft) view.draft = newDraft(view.listing);
@@ -1464,18 +1133,14 @@ function mineView(view) {
         l.reject_reason ? h("div", { style: "margin-top:4px" }, T("app.my.reason", { reason: l.reject_reason })) : null,
         l.fee_due ? h("div", { style: "margin-top:4px" }, "💳 " + T("app.my.unpaid", { fee: money(l.fee) })) : null),
       l.can_pay ? pay : null,
+      h("div", { class: "card text" }, l.description),
       publicRows(l),
-      l.description ? h("div", { class: "card text" }, l.description) : null,
       h("div", { class: "card rows" },
         h("div", { class: "strong" }, h("span", { class: "k" }, T("app.f.price")), h("span", { class: "v num" }, money(l.price) + " " + sumLabel(l)))),
       h("h2", null, "📢 " + T("app.my.contacts")),
       h("div", { class: "card rows" },
         h("div", null, h("span", { class: "k" }, l.seller_name), h("span", { class: "v num" }, l.seller_phone)),
         B.user.username ? h("div", null, h("span", { class: "k" }, "Telegram"), h("span", { class: "v" }, "@" + B.user.username)) : null),
-      h("h2", null, "🔒 " + T("app.my.private")),
-      h("div", { class: "card rows" },
-        l.promo_code ? h("div", null, h("span", { class: "k" }, T("app.f.code")), h("span", { class: "v num" }, l.promo_code)) : null,
-        l.has_screenshot ? h("div", null, h("span", { class: "k" }, T("app.my.shot_yes"))) : null),
       h("div", { class: "stack", style: "margin-top:20px" },
         l.can_edit ? h("button", { class: "btn", type: "button", onclick: () => go({ name: "edit", listing: l }) }, T("app.my.edit")) : null,
         l.can_sold ? act("app.my.sold", "app.my.sold_q", "sold", "app.my.sold_done") : null,
@@ -1507,7 +1172,7 @@ const docLink = (name, key) => h("a", { href: "#", onclick: (e) => { e.preventDe
 function moreView() {
   return [
     h("h2", { style: "margin-top:0" }, T("app.more.how")),
-    h("div", { class: "card" }, h("ol", { class: "steps" }, ["1", B.vars.auto_price ? "price" : null, "2", "3", "4", "pay", "5", "6"].filter(Boolean).map((i) => h("li", null, T("app.how." + i))))),
+    h("div", { class: "card" }, h("ol", { class: "steps" }, ["1", "2", "3", "4", "5", "6"].map((i) => h("li", null, T("app.how." + i))))),
     h("p", { class: "note" }, T("app.how.note1")),
     h("p", { class: "note" }, T("app.how.note2")),
     h("h2", null, T("app.more.support")),
@@ -1541,7 +1206,7 @@ async function start() {
   }
   document.documentElement.lang = B.lang;
   try { localStorage.setItem("lang", B.lang); } catch (e) { /* storage may be blocked */ }
-  // Opened from the bot's «a new membership for you» message: straight to that listing.
+  // Opened from the bot's «a new ticket for you» message: straight to that listing.
   // ... or from the «Turn on notifications» button under «Open the app»: to the alerts screen.
   const query = new URLSearchParams(location.search), linked = Number(query.get("listing"));
   S.waiting = B.offers_waiting || 0;

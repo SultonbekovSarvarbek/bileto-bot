@@ -6,60 +6,41 @@ the listing fee before moderation, no contacts in descriptions). Every request i
 """
 from __future__ import annotations
 
-import asyncio
-import hashlib
 import html
-import hmac
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import BufferedInputFile
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
 
-from ..clubs import CLUBS, FIT, is_fit
 from ..bot.callbacks import AdmCb
 from ..bot.context import Ctx
 from ..bot.notify import Notifier
 from ..bot import offers as offer_msgs
 from ..bot import safe as safe_msgs
 from ..bot.payments import announce_awaiting, announce_paid, announce_refunded, fee_invoice_link
-from ..bot.ui import btn, kb, price_advice
+from ..bot.ui import btn, kb, title_of
 from ..config import Config
-from .. import ocr
 from ..payme import Payme
-from ..price_watch import PriceWatcher
-from ..money import fmt_money, round_k
-from ..ocr import MAX_SCREENSHOTS
-from ..i18n import CITIES, LANGS, LEGACY_CITIES, I18n
-from ..repo import DS, LK, LS, OS, SELLER, Repo, RepoError, today_local
-from ..pricing import DISCOUNT_PERCENT, LONG_DISCOUNT_PERCENT, advise
-from ..usage import card_end, remaining, usage
+from ..money import fmt_money
+from ..i18n import CITIES, LANGS, I18n
+from ..repo import DS, LS, OS, SELLER, Repo, RepoError
 from ..validators import (
     DESC_MAX,
-    MAX_YEARS_AHEAD,
-    MAX_YEARS_BACK,
+    DESC_MIN,
     NAME_MAX,
     PRICE_MAX,
     PRICE_MIN,
-    TARIFF_MAX,
-    TARIFF_PLANS,
     ValidationError,
     normalize_phone,
     parse_description,
-    parse_end_date,
-    parse_bonus_days,
-    parse_freeze_days,
-    parse_start_date,
     parse_name,
     parse_price,
-    parse_promo_code,
-    parse_tariff,
 )
 
 log = logging.getLogger(__name__)
@@ -78,7 +59,6 @@ a {{ color: inherit; }} .langs {{ color: var(--muted); font-size: 14px; }}
 </style></head><body><main><p class="langs"><a href="?lang=ru">Русский</a> · <a href="?lang=uz">Ўзбекча</a></p>
 {body}</main></body></html>"""
 INIT_DATA_MAX_AGE = 24 * 3600  # seconds; Telegram re-signs initData on every launch
-SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024
 MY_LIMIT = 100
 CATALOG_PAGE_MAX = 50
 # Texts the page needs, by key prefix. Everything else stays on the server.
@@ -95,43 +75,19 @@ class ApiError(Exception):
 
 
 # ------------------------------------------------------------------ serializers
-def month_cost(listing: dict[str, Any], fit_prices: dict[int, int] | None) -> dict[str, Any] | None:
-    """What the buyer pays per month of use next to what 1Fit charges; None when it is not cheaper.
-    A price far too low to be the whole term is flagged ``suspicious`` instead of shown as a discount."""
-    if listing["kind"] == LK.PROMO or not is_fit(listing):  # compared with 1Fit's prices: 1Fit only
-        return None
-    a = advise(listing["end_date"], today_local(), fit_prices, plan_days=listing["tariff_days"])
-    if a and a.suspicious(listing["price"]):
-        return {"suspicious": True}
-    if not a or a.saving(listing["price"]) <= 0:
-        return None
-    price = listing["price"]
-    return {"total": round_k(price), "fit_total": round_k(a.fit_value), "saving": a.saving(price),
-            "saved": round_k(a.saved(price))}
-
-
 def seller_view(listing: dict[str, Any], seller: dict[str, Any] | None) -> dict[str, Any]:
     """How buyers reach the seller: the name and phone from the listing, today's Telegram username."""
     return {"name": listing["seller_name"], "phone": listing["seller_phone"],
             "username": (seller or {}).get("username"), "user_id": listing["seller_id"]}
 
 
-def public_view(listing: dict[str, Any], fit_prices: dict[int, int] | None = None) -> dict[str, Any]:
-    """What a buyer sees in the list — the contacts come with the listing itself, the screenshot never."""
-    view = {k: listing[k] for k in ("id", "city", "tariff", "end_date", "start_date", "price", "description")}
+def public_view(listing: dict[str, Any]) -> dict[str, Any]:
+    """What a buyer sees in the list — the contacts come with the listing itself."""
+    view = {k: listing[k] for k in ("id", "city", "price", "description")}
+    view["title"] = title_of(listing["description"])  # a listing has no title: the start of its description
     view["price_negotiable"] = bool(listing["price_negotiable"])
-    view["kind"] = listing["kind"]  # the promo code itself is never public
-    view["club"] = listing["club"] or FIT  # whose membership: 1fit, ozone, embassy, ufc
     view["verified"] = bool(listing["fee_paid_at"])  # the listing fee is paid: shown as «✓ Checked»
     view["sold"] = listing["status"] == LS.SOLD  # shown a month with the «Sold» badge, never with contacts
-    view["tariff_days"] = listing["tariff_days"]  # 180 / 365 / 730, None on old listings
-    view["freeze_days"] = listing["freeze_days"]  # unused freeze days the buyer gets; 0 none, None not asked
-    view["bonus_days"] = listing["bonus_days"] or 0  # 1Fit bonus days, already in end_date
-    view["card_end_date"] = card_end(listing)       # the end date on the 1Fit card, without them
-    # the tariff counts from the card's end: bonus days are not part of it
-    view["usage"] = usage(listing["start_date"], view["card_end_date"], today_local(), listing["tariff_days"])
-    view["left"] = remaining(listing["end_date"], today_local())
-    view["month_cost"] = month_cost(listing, fit_prices)
     return view
 
 
@@ -143,7 +99,7 @@ def offer_view(ctx: Ctx, offer: dict[str, Any], listing: dict[str, Any], seller:
     key = offer_msgs.state_key(offer, side)
     view = {
         "id": offer["id"], "side": side, "status": offer["status"], "state": key, "price": offer["price"],
-        "asking": listing["price"], "listing": public_view(listing, ctx.repo.fit_prices),
+        "asking": listing["price"], "listing": public_view(listing),
         "waiting": Repo.waits_for(offer, side),
         "can": {"answer": key.startswith("answer"),                       # agree, another price, or no
                 "withdraw": key == "wait_buyer"},                         # the buyer takes the offer back
@@ -159,7 +115,7 @@ def deal_view(ctx: Ctx, deal: dict[str, Any], listing: dict[str, Any]) -> dict[s
     status = deal["status"]
     view = {
         "id": deal["id"], "side": side, "status": status, "state": safe_msgs.state_key(deal, side),
-        "price": deal["price"], "listing": public_view(listing, ctx.repo.fit_prices),
+        "price": deal["price"], "listing": public_view(listing),
         "waiting": status == DS.REQUESTED and side == SELLER,
         "can": {"answer": status == DS.REQUESTED and side == SELLER,       # yes or no
                 "quit": status in (DS.REQUESTED, DS.ACCEPTED) and not (status == DS.REQUESTED and side == SELLER)},
@@ -171,37 +127,26 @@ def deal_view(ctx: Ctx, deal: dict[str, Any], listing: dict[str, Any]) -> dict[s
 
 def own_view(ctx: Ctx, listing: dict[str, Any]) -> dict[str, Any]:
     status = listing["status"]
-    expired = status == LS.APPROVED and Repo.is_expired(listing)
     unpaid = status == LS.UNPAID and Repo.fee_due(listing)
     return {
-        **public_view(listing, ctx.repo.fit_prices),
-        # the seller's own answers, to edit them: never in the public view
-        "promo_code": listing["promo_code"],
-        "status": "expired" if expired else status,
+        **public_view(listing),
+        "status": status,
         "reject_reason": listing["reject_reason"] if status == LS.REJECTED else None,
         "fee": listing["fee_amount"] or 0,
         "fee_due": Repo.fee_due(listing),  # an edit sends it back unpaid until it is paid
         "can_pay": unpaid and ctx.cfg.can_take_fee,
         "seller_name": listing["seller_name"],
         "seller_phone": listing["seller_phone"],
-        "has_screenshot": bool(listing["screenshot_file_id"]),
-        "screenshot_count": len(Repo.screenshot_ids(listing)),
         "can_edit": status in LS.SELLER_EDITABLE,
         "can_withdraw": status in LS.SELLER_WITHDRAWABLE,
-        "can_sold": status in LS.SELLER_SELLABLE and not expired,
+        "can_sold": status in LS.SELLER_SELLABLE,
         "can_delete": status in LS.SELLER_DELETABLE,
     }
 
 
 class WebApp:
-    def __init__(self, repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier,
-                 prices: PriceWatcher | None = None):
+    def __init__(self, repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier):
         self.repo, self.i18n, self.cfg, self.bot, self.notifier = repo, i18n, cfg, bot, notifier
-        # 1Fit's prices are read again before a seller's price is worked out
-        self.prices = prices or PriceWatcher(repo, i18n, cfg, notifier)
-        self.ocr_on = ocr.available()  # Tesseract installed? Without it screenshots are only looked at by the admin
-        if not self.ocr_on:
-            log.info("Tesseract is not installed: screenshots are not read automatically")
         system = Ctx(repo, i18n, cfg, {"id": 0, "lang": "ru"})  # notifications go out in each one's language
         self.payme = Payme(
             repo, cfg, receipt_title=lambda lid: f'{i18n.t("ru", "pay.label")} №{lid}',
@@ -214,16 +159,13 @@ class WebApp:
         app = web.Application(middlewares=[self.errors_mw, self.auth_mw], client_max_size=64 * 1024)
         r = app.router
         r.add_get("/", self.index)
-        r.add_static("/clubs", STATIC_DIR / "clubs")  # the clubs' logos
         r.add_get("/offer", self.legal)  # opened in the browser: no Telegram login needed
         r.add_get("/terms", self.legal)
         r.add_get("/api/bootstrap", self.bootstrap)
         r.add_post("/api/lang", self.set_lang)
         r.add_get("/api/catalog", self.catalog)
         r.add_get("/api/my", self.my)
-        r.add_post("/api/screenshot", self.screenshot)
         r.add_post("/api/listings", self.create)
-        r.add_post("/api/advice", self.advice)
         r.add_get(r"/api/listings/{id:\d+}", self.listing)
         r.add_put(r"/api/listings/{id:\d+}", self.update)
         r.add_post(r"/api/listings/{id:\d+}/invoice", self.invoice)
@@ -299,10 +241,6 @@ class WebApp:
             raise ApiError(400, "bad_request", "Bad request")
         return body
 
-    def _sign(self, user_id: int, file_id: str) -> str:
-        key = hashlib.sha256(b"screenshot:" + self.cfg.bot_token.encode()).digest()
-        return hmac.new(key, f"{user_id}:{file_id}".encode(), hashlib.sha256).hexdigest()[:32]
-
     async def _notify_admins(self, ctx: Ctx, key: str, listing_id: int, action: str = "open", **fmt: Any) -> None:
         await self.notifier.admins(ctx, lambda a: (
             a.t(key, id=listing_id, **fmt),
@@ -347,7 +285,6 @@ class WebApp:
 
     # ------------------------------------------------------------------ profile
     async def _bootstrap(self, ctx: Ctx) -> dict[str, Any]:
-        today = today_local()
         texts = {k: v for k, v in self.i18n.texts[ctx.lang].items() if k.startswith(CLIENT_TEXT_PREFIXES)}
         return {
             "lang": ctx.lang,
@@ -355,27 +292,20 @@ class WebApp:
             "texts": texts,
             "vars": {"operator": self.cfg.operator, "fee": self.cfg.listing_fee if self.cfg.fee_enabled else 0,
                      "fee_text": ctx.fee_text(), "instagram": self.cfg.instagram_url,
-                     "promo_enabled": self.cfg.promo_enabled, "auto_price": self.cfg.auto_price,
-                     "discount": DISCOUNT_PERCENT, "long_discount": LONG_DISCOUNT_PERCENT, "shot_required": self.cfg.screenshot_required,
-                     "ocr": self.ocr_on, "clubs": [{"code": k, "name": v} for k, v in CLUBS.items()],
                      "pay_manual": self.cfg.fee_manual and self.cfg.fee_enabled,
-                     "commission": self.cfg.commission_percent, "promo_commission": self.cfg.promo_commission_percent},
+                     "commission": self.cfg.commission_percent},
             "offers_waiting": await self._waiting(ctx),  # the dot on the «My» tab
             "support_url": self.cfg.support_url,
             "cities": list(CITIES),
             "user": {"name": ctx.user.get("contact_name") or ctx.user.get("tg_name") or "",
                      "phone": ctx.user.get("contact_phone") or "", "username": ctx.user.get("username") or ""},
             "limits": {
-                "price_min": PRICE_MIN, "price_max": PRICE_MAX, "desc_max": DESC_MAX,
-                "tariff_max": TARIFF_MAX, "name_max": NAME_MAX,
-                "date_min": today.isoformat(), "date_max": f"{today.year + MAX_YEARS_AHEAD}-12-31",
-                "start_min": f"{today.year - MAX_YEARS_BACK}-01-01", "start_max": today.isoformat(),
-                "plans": list(TARIFF_PLANS),
+                "price_min": PRICE_MIN, "price_max": PRICE_MAX, "desc_min": DESC_MIN, "desc_max": DESC_MAX,
+                "name_max": NAME_MAX,
             },
         }
 
     async def bootstrap(self, request: web.Request) -> web.Response:
-        self.prices.refresh_soon()  # the seller may be about to list: today's 1Fit prices get ready
         return web.json_response(await self._bootstrap(request[CTX]))
 
     async def set_lang(self, request: web.Request) -> web.Response:
@@ -391,48 +321,39 @@ class WebApp:
     async def catalog(self, request: web.Request) -> web.Response:
         q = request.query
         city = q.get("city", "")
-        if city and city not in CITIES + LEGACY_CITIES:
+        if city and city not in CITIES:
             city = ""
         try:
             offset = max(0, int(q.get("offset", "0")))
             limit = min(CATALOG_PAGE_MAX, max(1, int(q.get("limit", "20"))))
         except ValueError:
             raise ApiError(400, "bad_request", "Bad request") from None
-        club = q.get("club", "")
-        if club not in CLUBS:
-            club = ""
-        rows, total = await self.repo.catalog(city or None, limit, offset, club=club or None)
+        rows, total = await self.repo.catalog(city or None, limit, offset)
         cities = await self.repo.catalog_cities()
-        clubs = await self.repo.catalog_clubs()
         return web.json_response({
-            "items": [public_view(r, self.repo.fit_prices) for r in rows],
+            "items": [public_view(r) for r in rows],
             "total": total,
             "city": city,
-            "club": club,
             "cities": [{"code": code, "count": n} for code, n in cities],
-            "clubs": [{"code": code, "count": n} for code, n in clubs],
         })
 
     # ------------------------------------------------------------------ alerts
     async def _alerts(self, ctx: Ctx) -> web.Response:
         rows = await self.repo.user_alerts(ctx.user_id)
-        return web.json_response({"items": [{"id": r["id"], "club": r["club"], "city": r["city"], "max_price": r["max_price"]}
+        return web.json_response({"items": [{"id": r["id"], "city": r["city"], "max_price": r["max_price"]}
                                             for r in rows],
                                   "max": Repo.ALERTS_MAX})
 
     async def alerts(self, request: web.Request) -> web.Response:
-        """«Tell me when one appears»: the buyer's clubs, cities and top prices; the bot writes in the chat."""
+        """«Tell me when one appears»: the buyer's cities and top prices; the bot writes in the chat."""
         return await self._alerts(request[CTX])
 
     async def save_alert(self, request: web.Request) -> web.Response:
         ctx = request[CTX]
         body = await self._json(request)
         city = body.get("city") or ""
-        if city and city not in CITIES + LEGACY_CITIES:
+        if city and city not in CITIES:
             raise ApiError(400, "bad_city", ctx.t("app.err.city"), "city")
-        club = body.get("club") or ""
-        if club and club not in CLUBS:
-            raise ApiError(400, "bad_club", ctx.t("app.err.club"), "club")
         max_price = None
         if body.get("max_price") not in (None, ""):  # empty: any price
             try:
@@ -440,7 +361,7 @@ class WebApp:
             except ValidationError as e:
                 raise ApiError(400, e.code, ctx.t(f"err.{e.code}"), "max_price") from None
         try:
-            await self.repo.save_alert(ctx.user_id, city, max_price, club)
+            await self.repo.save_alert(ctx.user_id, city, max_price)
         except RepoError:
             raise ApiError(409, "limit", ctx.t("alert.limit", max=Repo.ALERTS_MAX)) from None
         return await self._alerts(ctx)
@@ -457,10 +378,10 @@ class WebApp:
         if listing and listing["seller_id"] == ctx.user_id and not listing["deleted_at"]:
             return web.json_response({"listing": own_view(ctx, listing), "own": True})
         if self.repo.is_sold_shown(listing):  # still in the list as «Sold»: the seller is no longer reachable
-            return web.json_response({"listing": public_view(listing, self.repo.fit_prices), "own": False})
+            return web.json_response({"listing": public_view(listing), "own": False})
         if not self.repo.is_available(listing):
             raise ApiError(404, "not_available", ctx.t("common.not_available"))
-        view = public_view(listing, self.repo.fit_prices)
+        view = public_view(listing)
         seller = await self.repo.get_user(listing["seller_id"])
         view["seller"] = seller_view(listing, seller)
         await self.repo.log_contact(listing_id, ctx.user_id, "view")  # the card shows the contacts
@@ -601,215 +522,32 @@ class WebApp:
         try:
             return parse(value if isinstance(value, str) else None, *args)
         except ValidationError as e:
-            fmt = {"max": DESC_MAX} if e.code == "bad_desc_long" else {}
-            raise ApiError(400, e.code, ctx.t(f"err.{e.code}", **fmt), field) from None
+            raise ApiError(400, e.code, ctx.t(f"err.{e.code}", min_len=DESC_MIN, max_len=DESC_MAX), field) from None
 
-    @staticmethod
-    def _iso_date(value: str | None, today: date) -> str:
-        try:
-            parsed = date.fromisoformat(value or "")
-        except ValueError:
-            raise ValidationError("bad_date_format") from None
-        return parse_end_date(parsed.strftime("%d.%m.%Y"), today).isoformat()
-
-    @staticmethod
-    def _iso_start(value: str | None, today: date, end_iso: str) -> str | None:
-        if not value:
-            return None
-        try:
-            parsed = date.fromisoformat(value)
-        except ValueError:
-            raise ValidationError("bad_date_format") from None
-        return parse_start_date(parsed.strftime("%d.%m.%Y"), today, date.fromisoformat(end_iso)).isoformat()
-
-    def _draft(self, ctx: Ctx, body: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
-        city = body.get("city")
-        if city not in CITIES:
-            raise ApiError(400, "bad_city", ctx.t("app.err.city"), "city")
-        def number(key: str) -> Any:  # the form may send 2000000 or "2 000 000"
-            value = body.get(key)
-            return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
-
-        raw_price = number("price")
-        draft = {
-            "city": city,
-            "end_date": self._field(ctx, "end_date", self._iso_date, body.get("end_date"), today_local()),
-            "price_negotiable": body.get("price_negotiable") is True,
+    def _draft(self, ctx: Ctx, body: dict[str, Any]) -> dict[str, Any]:
+        """The sell form: the description, the price, the city and the contacts every buyer sees —
+        all required, all checked like in the bot."""
+        raw_price = body.get("price")  # the form may send 2000000 or "2 000 000"
+        if isinstance(raw_price, int) and not isinstance(raw_price, bool):
+            raw_price = str(raw_price)
+        draft = {  # checked in the order of the form: the first wrong field is the one shown
             "description": self._field(ctx, "description", parse_description, body.get("description") or ""),
+            "price": self._field(ctx, "price", parse_price, raw_price),
+            "price_negotiable": body.get("price_negotiable") is True,
         }
-        draft["seller_name"], draft["seller_phone"] = self._seller_contact(ctx, body, existing)
-        # What is sold stays as it was listed; a new listing must say it.
-        kind = existing["kind"] if existing else body.get("kind")
-        if kind not in LK.ALL or (kind == LK.PROMO and not existing and not self.cfg.promo_enabled):
-            raise ApiError(400, "bad_kind", ctx.t("app.err.kind"), "kind")
-        draft["kind"] = kind
-        if kind == LK.PROMO:
-            draft["tariff"] = self._field(ctx, "tariff", parse_tariff, body.get("tariff"))  # what it gives
-            draft["promo_code"] = self._field(ctx, "promo_code", parse_promo_code, body.get("promo_code"))
-        else:
-            # Older app versions do not ask: everything was 1Fit then. The new form makes the seller pick.
-            club = body.get("club") or (existing["club"] if existing else FIT)
-            if club not in CLUBS:
-                raise ApiError(400, "bad_club", ctx.t("app.err.club"), "club")
-            draft["club"] = club
-            if club == FIT:
-                self._membership_fields(ctx, body, draft)
-            else:
-                self._club_fields(ctx, body, draft)
-        a = price_advice(ctx, draft)  # 1Fit only: other clubs name their own price
-        if a and self.cfg.auto_price:
-            # The price is the recommended one, worked out here: whatever the app sent is not trusted.
-            # It then keeps following the days left: Repo.reprice lowers it every day.
-            draft["price"] = a.recommended
-            draft["price_auto"] = True
-        else:
-            draft["price"] = self._field(ctx, "price", parse_price, raw_price)
-        # The seller's own price is taken as it is: no suggested price, no limits against 1Fit.
-
-        # Up to 3 screenshots: {file_id, sig} for a new upload, "keep" for the ones already on the listing.
-        shots = body.get("screenshots")
-        if shots is None:  # older app versions send one
-            shots = [body.get("screenshot")] if body.get("screenshot") else []
-        if not isinstance(shots, list) or len(shots) > MAX_SCREENSHOTS:
-            raise ApiError(400, "bad_photo", ctx.t("app.err.photo"), "screenshot")
-        ids, new_ids, keep = [], [], False
-        for shot in shots:
-            if shot == "keep":
-                keep = True
-                ids += Repo.screenshot_ids(existing) if existing else []
-            elif isinstance(shot, dict):
-                file_id, sig = str(shot.get("file_id", "")), str(shot.get("sig", ""))
-                if not file_id or not hmac.compare_digest(sig, self._sign(ctx.user_id, file_id)):
-                    raise ApiError(400, "bad_photo", ctx.t("app.err.photo"), "screenshot")
-                ids.append(file_id)
-                new_ids.append(file_id)
-            else:
-                raise ApiError(400, "bad_photo", ctx.t("app.err.photo"), "screenshot")
-        ids = list(dict.fromkeys(ids))[:MAX_SCREENSHOTS]
-        draft["screenshot_file_ids"] = ids
-        draft["screenshot_file_id"] = ids[0] if ids else None
-        draft["new_screenshots"] = new_ids  # what was read from them is added in create/update
-        draft["ocr"] = Repo.ocr_of(existing) if keep and existing else {}
-        if self.cfg.screenshot_required and not draft["screenshot_file_id"]:
-            # The admin checks the end date and the freeze days against the 1Fit card: only they see it.
-            raise ApiError(400, "screenshot_required", ctx.t("app.err.shot_required"), "screenshot")
+        if body.get("city") not in CITIES:
+            raise ApiError(400, "bad_city", ctx.t("app.err.city"), "city")
+        draft["city"] = body["city"]
+        draft["seller_name"] = self._field(ctx, "name", parse_name, body.get("name"))
+        draft["seller_phone"] = self._field(ctx, "phone", normalize_phone, body.get("phone"))
         return draft
-
-    def _seller_contact(self, ctx: Ctx, body: dict[str, Any], existing: dict[str, Any] | None) -> tuple[str, str]:
-        """The name and phone every buyer sees: both required, both checked like in the bot."""
-        return (self._field(ctx, "name", parse_name, body.get("name")),
-                self._field(ctx, "phone", normalize_phone, body.get("phone")))
-
-    def _bonus(self, ctx: Ctx, body: dict[str, Any]) -> int:
-        """1Fit bonus days, turned on after the main membership: they come on top of the card's end date."""
-        bonus = body.get("bonus_days")
-        if bonus in (None, 0, "", "0"):
-            return 0
-        return self._field(ctx, "bonus_days", parse_bonus_days, str(bonus) if isinstance(bonus, int) else bonus)
-
-    def _freeze(self, ctx: Ctx, body: dict[str, Any]) -> int:
-        """Freeze days: 0 = none; a number = that many unused days go to the buyer."""
-        freeze = body.get("freeze_days")
-        if freeze in (None, 0, "", "0"):
-            return 0
-        return self._field(ctx, "freeze_days", parse_freeze_days, str(freeze) if isinstance(freeze, int) else freeze)
-
-    def _club_fields(self, ctx: Ctx, body: dict[str, Any], draft: dict[str, Any]) -> None:
-        """Another club than 1Fit: the end date and the freeze days; no 1Fit tariff or bonus days."""
-        draft["freeze_days"] = self._freeze(ctx, body)
-        draft["start_date"] = None
-        draft["bonus_days"] = 0
-
-    def _membership_fields(self, ctx: Ctx, body: dict[str, Any], draft: dict[str, Any]) -> None:
-        """1Fit: the freeze and bonus days and the start date (the 1Fit tariff is not asked)."""
-        draft["tariff_days"] = None
-        draft["freeze_days"] = self._freeze(ctx, body)
-        draft["bonus_days"] = self._bonus(ctx, body)
-        draft["start_date"] = self._field(ctx, "start_date", self._iso_start, body.get("start_date") or "",
-                                          today_local(), draft["end_date"])
-
-    async def advice(self, request: web.Request) -> web.Response:
-        """Recommended price for the sell form, from the end date typed so far.
-        Half-filled forms are fine: anything not valid yet simply gives no advice."""
-        ctx = request[CTX]
-        await self.prices.refresh()
-        body = await self._json(request)
-        if (body.get("club") or FIT) != FIT:  # the advice comes from 1Fit's prices
-            return web.json_response({"advice": None})
-        try:
-            end = self._iso_date(body.get("end_date"), today_local())
-        except ValidationError:
-            return web.json_response({"advice": None})
-        plan = body.get("tariff_days")
-        draft: dict[str, Any] = {"kind": LK.MEMBERSHIP, "end_date": end,
-                                 "tariff_days": plan if plan in TARIFF_PLANS else None}
-        try:
-            draft["bonus_days"] = self._bonus(ctx, body)
-        except ApiError:
-            return web.json_response({"advice": None})
-        a = price_advice(ctx, draft)
-        if not a:
-            return web.json_response({"advice": None})
-        return web.json_response({"advice": {
-            "recommended": a.recommended, "max": a.max_price, "min": a.min_price,
-            "total": round_k(a.recommended), "fit_total": round_k(a.fit_value),
-            "saving": a.saving(a.recommended),
-            "days_left": a.days_left, "base_days": a.base_days,
-        }})
-
-    async def _add_reads(self, ctx: Ctx, draft: dict[str, Any]) -> None:
-        """What was read from the new screenshots joins what the kept ones gave (the admin compares it)."""
-        reads = await self.repo.screenshot_reads(draft.pop("new_screenshots", []), ctx.user_id)
-        draft["ocr"] = ocr.merge([draft.get("ocr") or {}, *reads])
-
-    async def screenshot(self, request: web.Request) -> web.Response:
-        """The picture goes to the seller's own chat with the bot; Telegram then stores it for the admin."""
-        ctx = request[CTX]
-        bad = ApiError(400, "bad_photo", ctx.t("app.err.photo"), "screenshot")
-        if not request.content_type.startswith("multipart/"):
-            raise bad
-        part = await (await request.multipart()).next()
-        if part is None or part.name != "file" or not part.headers.get("Content-Type", "").startswith("image/"):
-            raise bad
-        buf = bytearray()
-        while chunk := await part.read_chunk(64 * 1024):
-            buf += chunk
-            if len(buf) > SCREENSHOT_MAX_BYTES:
-                raise bad
-        if not buf:
-            raise bad
-        image = bytes(buf)
-        # Read the 1Fit card (end date, freeze and bonus days): the form fills itself, the admin compares.
-        # The reading starts at once and runs while the picture goes to Telegram: the seller waits for the
-        # slower of the two, not for both.
-        reading = asyncio.create_task(asyncio.to_thread(ocr.read_card, image, today_local())) if self.ocr_on else None
-        try:
-            sent = await self.bot.send_photo(
-                ctx.user_id, BufferedInputFile(image, filename="screenshot.jpg"),
-                caption=ctx.t("app.screenshot_caption"),
-            )
-        except TelegramAPIError as e:
-            log.warning("screenshot upload for %s failed: %s", ctx.user_id, e)
-            if reading:
-                reading.add_done_callback(lambda t: t.exception())  # nobody waits for it: keep the log quiet
-            raise bad from None
-        if not sent.photo:
-            if reading:
-                reading.add_done_callback(lambda t: t.exception())
-            raise bad
-        file_id = sent.photo[-1].file_id
-        read = await reading if reading else {}
-        await self.repo.save_screenshot_read(file_id, ctx.user_id, read)
-        return web.json_response({"file_id": file_id, "sig": self._sign(ctx.user_id, file_id), "read": read})
 
     async def create(self, request: web.Request) -> web.Response:
         ctx = request[CTX]
-        await self.prices.refresh()
         body = await self._json(request)
         draft = self._draft(ctx, body)
         if body.get("accept") is not True:  # the tick «I accept the offer and the commission of a safe deal»
             raise ApiError(400, "accept", ctx.t("app.err.accept"), "accept")
-        await self._add_reads(ctx, draft)
         fee = self.cfg.listing_fee if self.cfg.fee_enabled else 0
         listing_id = await self.repo.create_listing(ctx.user_id, ctx.lang, draft, fee=fee, accepted=True)
         await self.repo.save_contact(ctx.user_id, draft["seller_name"], draft["seller_phone"])
@@ -856,10 +594,8 @@ class WebApp:
     async def update(self, request: web.Request) -> web.Response:
         ctx = request[CTX]
         listing_id = int(request.match_info["id"])
-        existing = await self._own(ctx, listing_id)
-        await self.prices.refresh()
-        draft = self._draft(ctx, await self._json(request), existing)
-        await self._add_reads(ctx, draft)
+        await self._own(ctx, listing_id)
+        draft = self._draft(ctx, await self._json(request))
         try:
             await self.repo.update_listing_by_seller(listing_id, ctx.user_id, ctx.lang, draft)
         except RepoError:
@@ -912,14 +648,12 @@ class WebApp:
         return web.json_response({"deleted": listing_id})
 
 
-def create_webapp(repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier,
-                  prices: PriceWatcher | None = None) -> web.Application:
-    return WebApp(repo, i18n, cfg, bot, notifier, prices).build()
+def create_webapp(repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier) -> web.Application:
+    return WebApp(repo, i18n, cfg, bot, notifier).build()
 
 
-async def start_webapp(repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier,
-                       prices: PriceWatcher | None = None) -> web.AppRunner:
-    runner = web.AppRunner(create_webapp(repo, i18n, cfg, bot, notifier, prices), access_log=None)
+async def start_webapp(repo: Repo, i18n: I18n, cfg: Config, bot: Bot, notifier: Notifier) -> web.AppRunner:
+    runner = web.AppRunner(create_webapp(repo, i18n, cfg, bot, notifier), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, cfg.webapp_host, cfg.webapp_port).start()
     log.info("web server on %s:%s (Mini App: %s, Payme: %s)", cfg.webapp_host, cfg.webapp_port,

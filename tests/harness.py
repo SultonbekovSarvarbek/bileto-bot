@@ -60,19 +60,17 @@ def buttons_of(m: TelegramMethod) -> list:
 
 
 class Harness:
-    def __init__(self, db_path, admin_ids=frozenset({900}), promo=True, auto_price=False, screenshot_required=False,
-                 fee=0, payment_token="", fee_manual=False):
+    def __init__(self, db_path, admin_ids=frozenset({900}), fee=0, payment_token="", fee_manual=False):
         self.cfg = Config(
             bot_token="42:TEST", admin_ids=frozenset(admin_ids), support_username="s_sarvar",
             db_path=db_path, commission_percent=10, page_size=5,
             welcome_image=db_path.parent / "missing.png", logo=db_path.parent / "missing-logo.png",
-            promo_enabled=promo, auto_price=auto_price, screenshot_required=screenshot_required,
-            listing_fee=fee, payment_token=payment_token, fee_manual=fee_manual, fit_watch=False,
+            listing_fee=fee, payment_token=payment_token, fee_manual=fee_manual,
         )
         self.update_id = itertools.count(1)
 
     async def start(self):
-        self.repo = Repo(self.cfg.db_path, self.cfg.commission_percent, promo_enabled=self.cfg.promo_enabled)
+        self.repo = Repo(self.cfg.db_path, self.cfg.commission_percent)
         await self.repo.connect()
         self.session = FakeSession()
         self.bot = Bot(self.cfg.bot_token, session=self.session, default=DefaultBotProperties(parse_mode="HTML"))
@@ -92,7 +90,7 @@ class Harness:
         await self.dp.feed_update(self.bot, upd)
         return self.session.calls[before:]
 
-    async def send(self, uid, text=None, *, contact=None, photo=False):
+    async def send(self, uid, text=None, *, contact=None):
         msg = {"message_id": next(_ids), "date": int(datetime.now().timestamp()),
                "chat": {"id": uid, "type": "private"}, "from": self._user(uid)}
         if text is not None:
@@ -101,8 +99,6 @@ class Harness:
                 msg["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]
         if contact:
             msg["contact"] = {"phone_number": contact, "first_name": "X", "user_id": uid}
-        if photo:
-            msg["photo"] = [{"file_id": f"shot-{uid}", "file_unique_id": "s", "width": 100, "height": 100}]
         return await self._feed({"message": msg})
 
     async def click(self, uid, data: str):

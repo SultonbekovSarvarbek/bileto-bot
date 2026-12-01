@@ -1,7 +1,7 @@
 """«Safe deal through Bileto»: what each side sees, and the message every step sends.
 
 The buyer's choice, next to writing to the seller directly. The buyer asks for it, the seller agrees (the
-listing leaves the catalog), the buyer pays the operator by hand, the seller re-registers the membership,
+listing leaves the catalog), the buyer pays the operator by hand, the seller hands the ticket over,
 the operator pays the seller the price minus the commission. The money and the checks are the admins' work;
 the bot keeps the steps and tells both sides and the admins about each one.
 """

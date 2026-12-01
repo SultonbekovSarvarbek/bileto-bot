@@ -14,12 +14,9 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from ..clubs import club_name, is_fit
 from ..i18n import LANGS
-from ..money import fmt_money, round_k
-from ..pricing import Advice, advise
-from ..repo import LS, TZ, Repo, today_local
-from ..usage import remaining, span, with_bonus
+from ..money import fmt_money
+from ..repo import TZ
 from .callbacks import NOOP, LangCb
 from .context import Ctx
 
@@ -30,12 +27,6 @@ def esc(value: Any) -> str:
 
 def fmt_date(iso: str) -> str:
     return date.fromisoformat(iso).strftime("%d.%m.%Y")
-
-
-def fmt_day(ctx: Ctx, iso: str) -> str:
-    """«7 мая 2027» / «7 май 2027» — plain numbers like 07.05.2027 confuse people."""
-    d = date.fromisoformat(iso)
-    return f"{d.day} {ctx.t('app.months').split(',')[d.month - 1]} {d.year}"
 
 
 def fmt_dt(iso: str | None) -> str:
@@ -124,45 +115,35 @@ def pages_count(total: int, size: int) -> int:
 
 
 def status_label(ctx: Ctx, listing: dict[str, Any]) -> str:
-    if listing["status"] == LS.APPROVED and Repo.is_expired(listing):
-        return ctx.t("status.expired")
     return ctx.t(f"status.{listing['status']}")
 
 
-def span_text(ctx: Ctx, days: int) -> str:
-    """«10 мес.» / «45 дн.» for a number of days left."""
-    r = span(days)
-    return f"{r['n']} " + ctx.t(f"app.unit.{r['unit']}")
+TITLE_MAX = 60  # a listing has no title of its own: lists show the start of its description
 
 
-def left_text(ctx: Ctx, end_iso: str) -> str:
-    r = remaining(end_iso, today_local())
-    unit = ctx.t(f"app.unit.{r['unit']}")
-    return f"{r['n']} {unit}"
+def title_of(description: str | None, limit: int = TITLE_MAX) -> str:
+    """«Концерт Севары, 25 декабря, сектор A…»: the first line of the description, cut at a word."""
+    line = next((x.strip() for x in (description or "").splitlines() if x.strip()), "")
+    if len(line) <= limit:
+        return line
+    cut = line[:limit].rsplit(" ", 1)[0] if " " in line[:limit] else line[:limit]
+    return cut.rstrip(" ,.;:—-") + "…"
 
 
 def listing_public(ctx: Ctx, data: dict[str, Any], listing_id: int | str = "—") -> str:
     """Public part of a listing: only what a buyer may see. Labels in the viewer's language,
-    the seller's own words (tariff, description) as written."""
-    promo = data.get("kind") == "promo"
+    the seller's own words (the description) as written."""
     text = ctx.t(
-        "card.body_promo" if promo else "card.body",
+        "card.body",
         id=listing_id,
-        club=esc(club_name(data.get("club"))),
+        desc=esc(data.get("description") or ""),
         city=esc(ctx.i18n.city(ctx.lang, data["city"])),
-        tariff=esc(data.get("tariff") or ""),
-        left=left_text(ctx, data["end_date"]),
-        date=fmt_day(ctx, data["end_date"]),
         price=fmt_money(data.get("price") or 0),
     )
     if data.get("price_negotiable"):
         text += ctx.t("card.negotiable")
     if data.get("fee_paid_at"):  # placement paid: Payme or confirmed by an admin
         text += ctx.t("card.verified")
-    if not promo and data.get("bonus_days"):
-        text += ctx.t("card.bonus", days=data["bonus_days"])
-    if data.get("description"):
-        text += ctx.t("card.desc", desc=esc(data["description"]))
     return text
 
 
@@ -172,23 +153,6 @@ def legal_links(ctx: Ctx) -> str:
         return ""
     base = ctx.cfg.webapp_url if ctx.cfg.webapp_url.endswith("/") else ctx.cfg.webapp_url.rsplit("/", 1)[0] + "/"
     return "\n\n" + ctx.t("legal.links", offer=f"{base}offer?lang={ctx.lang}", terms=f"{base}terms?lang={ctx.lang}")
-
-
-def price_advice(ctx: Ctx, data: dict[str, Any]) -> Advice | None:
-    """Price advice for a membership draft (end date from the 1Fit card); None for a promo code or without an end date."""
-    if data.get("kind") == "promo" or not data.get("end_date") or not is_fit(data):  # 1Fit's prices: 1Fit only
-        return None
-    # a draft has the card's end date: the bonus days come after it
-    return advise(with_bonus(data["end_date"], data.get("bonus_days")), today_local(), ctx.repo.fit_prices,
-                  plan_days=data.get("tariff_days"))
-
-
-def advice_text(ctx: Ctx, a: Advice) -> str:
-    """«Recommended price … ≈ … per month, 1Fit … per month» for the price step."""
-    text = ctx.t("advice.block", price=fmt_money(a.recommended), left=span_text(ctx, a.days_left),
-                 total=fmt_money(round_k(a.recommended)), fit_total=fmt_money(round_k(a.fit_value)),
-                 saving=a.saving(a.recommended))
-    return text + ctx.t("advice.own")  # only a suggestion: any price of the seller's goes
 
 
 def tg_url(username: str | None) -> str | None:

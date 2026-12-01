@@ -57,7 +57,7 @@ async def on_safe(call: CallbackQuery, callback_data: SafeCb, ctx: Ctx, notifier
                             kb([step], [btn(ctx.t("common.back"), CardCb(id=did))]))
                 return
             await _edit(call, ctx.t("safe.confirm", id=did, price=fmt_money(price),
-                                    percent=repo.percent_for(listing["kind"])),
+                                    percent=repo.commission_percent),
                         kb([btn(ctx.t("safe.confirm_yes"), D("new!", did))], [btn(ctx.t("common.back"), CardCb(id=did))]))
         elif a == "new!":
             deal = await repo.request_deal(did, ctx.user_id)

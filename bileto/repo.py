@@ -13,9 +13,6 @@ from typing import Any
 
 import aiosqlite
 
-from .clubs import CLUBS, FIT, is_fit
-from .pricing import DISCOUNT_PERCENT, advise, normalize_prices
-from .usage import with_bonus
 
 # Uzbekistan has no DST: UTC+5 all year round.
 TZ = timezone(timedelta(hours=5))
@@ -54,11 +51,11 @@ class OS:  # offer statuses: a buyer's price for a listing and the seller's answ
     CLOSED = "closed"      # nobody answered in time, or the listing is no longer on sale
 
 
-class DS:  # safe deal statuses: the buyer pays the operator, who pays the seller once the membership is re-registered
+class DS:  # safe deal statuses: the buyer pays the operator, who pays the seller once the ticket is handed over
     REQUESTED = "requested"  # the buyer asked for it: the seller says yes or no
     ACCEPTED = "accepted"    # the seller agreed: the listing is held, the operator takes the buyer's money
-    PAID = "paid"            # the operator has the money: the seller re-registers the membership
-    DONE = "done"            # re-registered, the seller is paid out, the listing is sold
+    PAID = "paid"            # the operator has the money: the seller hands the ticket over
+    DONE = "done"            # handed over, the seller is paid out, the listing is sold
     DECLINED = "declined"    # the seller said no
     CANCELLED = "cancelled"  # called off: a side (before the money), an admin, nobody answered, another buyer's deal went on
 
@@ -66,12 +63,6 @@ class DS:  # safe deal statuses: the buyer pays the operator, who pays the selle
 
 
 SELLER, BUYER = "seller", "buyer"  # the two sides of an offer or a deal
-
-
-class LK:  # what a listing sells
-    MEMBERSHIP = "membership"  # a 1Fit membership, re-registered to the buyer
-    PROMO = "promo"            # a 1Fit promo code, handed to the buyer by the operator
-    ALL = (MEMBERSHIP, PROMO)
 
 
 class RepoError(Exception):
@@ -108,29 +99,10 @@ CREATE TABLE IF NOT EXISTS listings (
     id                        INTEGER PRIMARY KEY AUTOINCREMENT,
     seller_id                 INTEGER NOT NULL REFERENCES users(id),
     lang                      TEXT NOT NULL,
-    kind                      TEXT NOT NULL DEFAULT 'membership',  -- membership | promo
-    club                      TEXT NOT NULL DEFAULT '1fit',  -- whose membership: clubs.CLUBS (1fit, ozone, ...)
-    promo_code                TEXT,               -- promo: the code itself, only the admin and the seller see it
     city                      TEXT NOT NULL,
-    tariff                    TEXT NOT NULL,
-    end_date                  TEXT NOT NULL,      -- YYYY-MM-DD
-    start_date                TEXT,               -- YYYY-MM-DD, optional: when the membership was activated
+    description               TEXT NOT NULL,      -- the ticket in the seller's words: the event, the date, the seats
     price                     INTEGER NOT NULL CHECK (price > 0),
     price_negotiable          INTEGER NOT NULL DEFAULT 0,  -- 1: price is open to negotiation
-    paid_in_full              INTEGER,            -- not used any more: always 1 for a membership (installments are not asked)
-    monthly_payment           INTEGER,            -- not used any more: always NULL
-    payments_left             INTEGER,            -- not used any more: always NULL
-    tariff_days               INTEGER,            -- membership: the 1Fit tariff, 180 / 365 / 730 days; NULL on old listings
-    freeze_days               INTEGER,            -- membership: unused freeze days (0 = none); NULL on old listings
-    bonus_days                INTEGER NOT NULL DEFAULT 0,  -- membership: 1Fit bonus days, already added to end_date
-    price_auto                INTEGER NOT NULL DEFAULT 0,  -- 1: the recommended price, lowered every day as days pass
-    long_discount             INTEGER NOT NULL DEFAULT 0,  -- 1: priced with the discount that grows from 6 to 12 months;
-                                                           -- 0: listed before it — its automatic price stays at 20% off
-    payments_as_of            TEXT,               -- not used any more: always NULL
-    screenshots               TEXT,               -- JSON list of up to 3 Telegram file ids (the first is screenshot_file_id)
-    ocr                       TEXT,               -- JSON: what was read from the screenshots (end_date, tariff_days, …)
-    description               TEXT NOT NULL DEFAULT '',
-    screenshot_file_id        TEXT,
     seller_name               TEXT NOT NULL,
     seller_phone              TEXT NOT NULL,
     commission_accepted_price INTEGER NOT NULL,   -- price the seller explicitly accepted the commission for
@@ -148,9 +120,9 @@ CREATE TABLE IF NOT EXISTS listings (
     fee_paid_at               TEXT,               -- when the seller paid it
     fee_charge_id             TEXT,               -- Telegram's payment charge id: one payment, one listing
     deleted_at                TEXT,               -- the seller deleted it: hidden from them and the buyers, kept for the admins
-    terms_accepted_at         TEXT                -- when the seller ticked «I accept the offer and the commission»; NULL: listed before the tick
+    terms_accepted_at         TEXT                -- when the seller ticked «I accept the offer and the commission»
 );
-CREATE INDEX IF NOT EXISTS ix_listings_catalog ON listings(status, end_date, city, published_at);
+CREATE INDEX IF NOT EXISTS ix_listings_catalog ON listings(status, city, published_at);
 CREATE INDEX IF NOT EXISTS ix_listings_seller ON listings(seller_id);
 
 CREATE TABLE IF NOT EXISTS fee_payments (
@@ -248,7 +220,7 @@ CREATE INDEX IF NOT EXISTS ix_offers_buyer ON offers(buyer_id);
 CREATE INDEX IF NOT EXISTS ix_offers_seller ON offers(seller_id);
 
 -- «Safe deal through Bileto», the buyer's choice: the buyer pays the operator by hand, the operator sees the
--- membership re-registered and pays the seller the price minus the commission. The bot keeps the steps.
+-- ticket handed over and pays the seller the price minus the commission. The bot keeps the steps.
 CREATE TABLE IF NOT EXISTS safe_deals (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     listing_id         INTEGER NOT NULL REFERENCES listings(id),
@@ -288,45 +260,27 @@ CREATE TABLE IF NOT EXISTS fsm (
     data  TEXT
 );
 
--- What was read from a screenshot uploaded through the Mini App, until the listing that uses it is sent.
-CREATE TABLE IF NOT EXISTS screenshot_reads (
-    file_id    TEXT PRIMARY KEY,
-    user_id    INTEGER NOT NULL,
-    data       TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
--- «Tell me when one appears»: a buyer's club and city (or any) and top price (or any); one per buyer, club and city.
+-- «Tell me when one appears»: a buyer's city (or any) and top price (or any); one per buyer and city.
 CREATE TABLE IF NOT EXISTS alerts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
-    club       TEXT NOT NULL DEFAULT '',   -- '' = any club, else clubs.CLUBS
     city       TEXT NOT NULL DEFAULT '',   -- '' = any city
     max_price  INTEGER,                    -- сум, the price buyers see; NULL = any price
     created_at TEXT NOT NULL,
-    UNIQUE (user_id, club, city)
+    UNIQUE (user_id, city)
 );
--- A buyer hears about a listing once: when it is published, or later, when its price comes down to their limit.
+-- A buyer hears about a listing once: when it is published.
 CREATE TABLE IF NOT EXISTS alert_hits (
     user_id    INTEGER NOT NULL,
     listing_id INTEGER NOT NULL,
     sent_at    TEXT NOT NULL,
     PRIMARY KEY (user_id, listing_id)
-);
-
-CREATE TABLE IF NOT EXISTS fit_price_checks (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    checked_at TEXT NOT NULL,
-    status     TEXT NOT NULL,          -- ok | changed | error
-    prices     TEXT,                   -- {"365": 7890000, ...} as read from 1Fit
-    full       TEXT,                   -- prices without 1Fit's discount
-    error      TEXT
 );
 """
 
@@ -336,19 +290,12 @@ def _row(row: aiosqlite.Row | None) -> dict[str, Any] | None:
 
 
 class Repo:
-    def __init__(self, db_path: str | Path, commission_percent: int = 15, promo_commission_percent: int = 30,
-                 promo_enabled: bool = True):
+    def __init__(self, db_path: str | Path, commission_percent: int = 10):
         self.db_path = str(db_path)
-        self.commission_percent = commission_percent
-        self.promo_commission_percent = promo_commission_percent
-        self.promo_enabled = promo_enabled  # off: promo code listings are hidden from the catalog and not for sale
+        self.commission_percent = commission_percent  # of a safe deal: the seller's
         self._db: aiosqlite.Connection | None = None
-        # 1Fit prices used for the price advice; read from the database on connect, updated by the price watcher.
-        self.fit_prices: dict[int, int] = normalize_prices(None)
         # One connection shared by all handlers: the lock keeps transactions from interleaving.
         self._lock = asyncio.Lock()
-        # Published listings that ``reprice`` made cheaper: buyers whose limit they now fit are told (take_lowered).
-        self.lowered: list[int] = []
 
     # ------------------------------------------------------------------ setup
     async def connect(self) -> None:
@@ -358,72 +305,6 @@ class Repo:
         self._db.row_factory = aiosqlite.Row
         await self._db.execute("PRAGMA journal_mode = WAL")
         await self._db.executescript(SCHEMA)
-        await self._migrate()
-        self.fit_prices = normalize_prices(await self.get_setting("fit_prices"))
-
-    async def _migrate(self) -> None:
-        """Columns added after the first release: CREATE TABLE IF NOT EXISTS does not add them."""
-        async with self.db.execute("PRAGMA table_info(listings)") as cur:
-            columns = {r[1] for r in await cur.fetchall()}
-        if "price_negotiable" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN price_negotiable INTEGER NOT NULL DEFAULT 0")
-        if "start_date" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN start_date TEXT")
-        for column in ("paid_in_full", "monthly_payment", "payments_left"):
-            if column not in columns:
-                await self.db.execute(f"ALTER TABLE listings ADD COLUMN {column} INTEGER")
-        if "kind" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN kind TEXT NOT NULL DEFAULT 'membership'")
-        if "promo_code" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN promo_code TEXT")
-        for column in ("tariff_days", "freeze_days"):
-            if column not in columns:
-                await self.db.execute(f"ALTER TABLE listings ADD COLUMN {column} INTEGER")
-        if "bonus_days" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN bonus_days INTEGER NOT NULL DEFAULT 0")
-        if "price_auto" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN price_auto INTEGER NOT NULL DEFAULT 0")
-        if "long_discount" not in columns:  # listings made before the growing discount keep the price they had
-            await self.db.execute("ALTER TABLE listings ADD COLUMN long_discount INTEGER NOT NULL DEFAULT 0")
-        if "payments_as_of" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN payments_as_of TEXT")
-        for column in ("screenshots", "ocr"):
-            if column not in columns:
-                await self.db.execute(f"ALTER TABLE listings ADD COLUMN {column} TEXT")
-        if "commission_percent" not in columns:
-            # Listings made before the rate was stored were accepted at 10% (membership) and 30% (promo code).
-            await self.db.execute("ALTER TABLE listings ADD COLUMN commission_percent INTEGER")
-            await self.db.execute(
-                "UPDATE listings SET commission_percent = CASE kind WHEN 'promo' THEN 30 ELSE 10 END")
-        if "terms_accepted_at" not in columns:  # listings made before the tick was asked
-            await self.db.execute("ALTER TABLE listings ADD COLUMN terms_accepted_at TEXT")
-        if "club" not in columns:  # every listing before other clubs came was a 1Fit one
-            await self.db.execute("ALTER TABLE listings ADD COLUMN club TEXT NOT NULL DEFAULT '1fit'")
-        if "fee_amount" not in columns:  # listings placed before the fee were free
-            await self.db.execute("ALTER TABLE listings ADD COLUMN fee_amount INTEGER")
-        async with self.db.execute("PRAGMA table_info(fee_payments)") as cur:
-            fee_columns = {r[1] for r in await cur.fetchall()}
-        if "refunded_at" not in fee_columns:
-            await self.db.execute("ALTER TABLE fee_payments ADD COLUMN refunded_at TEXT")
-        for column in ("fee_paid_at", "fee_charge_id"):
-            if column not in columns:
-                await self.db.execute(f"ALTER TABLE listings ADD COLUMN {column} TEXT")
-        if "deleted_at" not in columns:
-            await self.db.execute("ALTER TABLE listings ADD COLUMN deleted_at TEXT")
-        # Installment memberships cost monthly × payments left. Listings made before that rule get it once,
-        # so the price, the catalog order and the nightly countdown agree (sold ones keep their history).
-        if not await self._scalar("SELECT 1 FROM settings WHERE key='installment_price_v1'"):
-            await self.db.execute(
-                "UPDATE listings SET price = monthly_payment * payments_left WHERE kind='membership' AND paid_in_full=0"
-                " AND monthly_payment > 0 AND payments_left > 0 AND status NOT IN ('sold', 'reserved')")
-            await self.db.execute("INSERT INTO settings(key, value, updated_at) VALUES ('installment_price_v1', 'true', ?)",
-                                  (now_iso(),))
-        # Installments are no longer asked or shown: the bank has paid 1Fit in full and the payments stay the
-        # seller's. Old installment listings keep their price and become plain memberships.
-        await self.db.execute(
-            "UPDATE listings SET paid_in_full=1, monthly_payment=NULL, payments_left=NULL, payments_as_of=NULL"
-            " WHERE kind='membership' AND (paid_in_full IS NOT 1 OR monthly_payment IS NOT NULL"
-            " OR payments_left IS NOT NULL OR payments_as_of IS NOT NULL)")
 
     async def close(self) -> None:
         if self._db is not None:
@@ -508,111 +389,16 @@ class Repo:
         return await self._one("SELECT * FROM listings WHERE id=?", (listing_id,))
 
     @staticmethod
-    def is_expired(listing: dict[str, Any], today: date | None = None) -> bool:
-        return listing["end_date"] < (today or today_local()).isoformat()
-
-    def is_available(self, listing: dict[str, Any] | None, today: date | None = None) -> bool:
-        """Visible in the catalog and open for purchase requests."""
-        return (bool(listing) and listing["status"] == LS.APPROVED and not self.is_expired(listing, today)
-                and (self.promo_enabled or listing["kind"] != LK.PROMO))
-
-    def percent_for(self, kind: str | None) -> int:
-        """The commission of a safe deal, the seller's: 15% for a membership, 30% for a promo code (the settings)."""
-        return self.promo_commission_percent if kind == LK.PROMO else self.commission_percent
+    def is_available(listing: dict[str, Any] | None) -> bool:
+        """Visible in the catalog: buyers can reach the seller, offer a price, ask for a safe deal."""
+        return bool(listing) and listing["status"] == LS.APPROVED
 
     @staticmethod
     def _check_draft(draft: dict[str, Any]) -> None:
         # The name and the phone are shown to every buyer: without them nobody can reach the seller.
-        required = ("city", "end_date", "price", "seller_name", "seller_phone")
+        required = ("description", "price", "city", "seller_name", "seller_phone")
         if any(draft.get(k) in (None, "") for k in required):
             raise RepoError("incomplete")
-        kind = draft.get("kind") or LK.MEMBERSHIP
-        if kind not in LK.ALL:
-            raise RepoError("incomplete")
-        if kind == LK.PROMO:
-            if not draft.get("promo_code") or not draft.get("tariff"):  # tariff: what the promo code gives
-                raise RepoError("incomplete")
-            return  # a promo code has no start date and no installments: they are not stored
-        if draft.get("start_date") and draft["start_date"] >= draft["end_date"]:
-            raise RepoError("bad_start")
-        if draft.get("club", FIT) not in CLUBS:
-            raise RepoError("incomplete")
-
-    @staticmethod
-    def _bonus(draft: dict[str, Any]) -> int:
-        return int(draft.get("bonus_days") or 0) if draft.get("kind") != LK.PROMO and is_fit(draft) else 0
-
-    @staticmethod
-    def _club(draft: dict[str, Any]) -> str:
-        return FIT if draft.get("kind") == LK.PROMO else (draft.get("club") or FIT)
-
-    @staticmethod
-    def _end(draft: dict[str, Any]) -> str:
-        """A draft has the end date from the 1Fit card; the listing keeps the real one, the bonus days after it."""
-        return with_bonus(draft["end_date"], Repo._bonus(draft))
-
-    @staticmethod
-    def _tariff(draft: dict[str, Any]) -> str:
-        """Only a promo code says what it gives; a membership shows the months left instead of a tariff name."""
-        return draft.get("tariff") or "" if draft.get("kind") == LK.PROMO else ""
-
-    @staticmethod
-    def _kind_fields(draft: dict[str, Any]) -> tuple[Any, ...]:
-        """kind, promo_code, tariff_days, freeze_days, start_date, paid_in_full, monthly_payment, payments_left."""
-        if draft.get("kind") == LK.PROMO:
-            return LK.PROMO, draft["promo_code"], None, None, None, None, None, None
-        if not is_fit(draft):  # another club: paid for, no 1Fit tariff
-            return LK.MEMBERSHIP, None, None, draft.get("freeze_days"), draft.get("start_date"), 1, None, None
-        return (LK.MEMBERSHIP, None, draft.get("tariff_days"), draft.get("freeze_days"), draft.get("start_date"),
-                1, None, None)
-
-    @staticmethod
-    def _shots(draft: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
-        """screenshot_file_id, screenshots (JSON list, at most 3), ocr (JSON) from a draft."""
-        ids = [i for i in (draft.get("screenshot_file_ids") or []) if i][:3]
-        if not ids and draft.get("screenshot_file_id"):
-            ids = [draft["screenshot_file_id"]]
-        read = draft.get("ocr") or None
-        return (ids[0] if ids else None, json.dumps(ids) if ids else None,
-                json.dumps(read, ensure_ascii=False) if read else None)
-
-    @staticmethod
-    def screenshot_ids(listing: dict[str, Any]) -> list[str]:
-        """All screenshots of a listing; old ones have only screenshot_file_id."""
-        if listing.get("screenshots"):
-            try:
-                return [i for i in json.loads(listing["screenshots"]) if i][:3]
-            except (TypeError, ValueError):
-                pass
-        return [listing["screenshot_file_id"]] if listing.get("screenshot_file_id") else []
-
-    @staticmethod
-    def ocr_of(listing: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return json.loads(listing.get("ocr") or "{}") or {}
-        except (TypeError, ValueError):
-            return {}
-
-    async def save_screenshot_read(self, file_id: str, user_id: int, data: dict[str, Any]) -> None:
-        async with self.tx():
-            await self.db.execute(
-                "INSERT OR REPLACE INTO screenshot_reads(file_id, user_id, data, created_at) VALUES (?,?,?,?)",
-                (file_id, user_id, json.dumps(data, ensure_ascii=False), now_iso()),
-            )
-
-    async def screenshot_reads(self, file_ids: list[str], user_id: int) -> list[dict[str, Any]]:
-        """What was read from these screenshots, in their order; only the uploader's own."""
-        out = []
-        for file_id in file_ids:
-            row = await self._one("SELECT data FROM screenshot_reads WHERE file_id=? AND user_id=?", (file_id, user_id))
-            out.append(json.loads(row["data"]) if row else {})
-        return out
-
-    @staticmethod
-    def _auto_fields(draft: dict[str, Any]) -> tuple[int, None]:
-        """price_auto, payments_as_of: whether the price follows the days; the second is a column no longer used."""
-        membership = draft.get("kind") != LK.PROMO
-        return int(bool(draft.get("price_auto")) and membership and is_fit(draft)), None  # the advice is 1Fit's only
 
     async def create_listing(self, seller_id: int, lang: str, draft: dict[str, Any], fee: int = 0,
                              accepted: bool = False) -> int:
@@ -622,21 +408,15 @@ class Repo:
         async with self.tx():
             ts = now_iso()
             cur = await self.db.execute(
-                """INSERT INTO listings(seller_id, lang, city, tariff, end_date, kind, promo_code, tariff_days, freeze_days,
-                       start_date,
-                       paid_in_full, monthly_payment, payments_left, price, price_negotiable,
-                       description, screenshot_file_id, seller_name, seller_phone, commission_accepted_price,
-                       commission_percent, price_auto, payments_as_of, screenshots, ocr, status, created_at, updated_at,
-                       fee_amount, bonus_days, club, long_discount)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)""",
+                """INSERT INTO listings(seller_id, lang, city, description, price, price_negotiable, seller_name,
+                       seller_phone, commission_accepted_price, commission_percent, status, created_at, updated_at,
+                       fee_amount)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
-                    seller_id, lang, draft["city"], self._tariff(draft), self._end(draft), *self._kind_fields(draft),
-                    draft["price"], int(bool(draft.get("price_negotiable"))),
-                    draft.get("description") or "", self._shots(draft)[0],
-                    draft["seller_name"], draft.get("seller_phone") or "", draft["price"],
-                    self.percent_for(draft.get("kind")), *self._auto_fields(draft), *self._shots(draft)[1:],
-                    LS.UNPAID if fee > 0 else LS.PENDING, ts, ts, fee if fee > 0 else None, self._bonus(draft),
-                    self._club(draft),
+                    seller_id, lang, draft["city"], draft["description"], draft["price"],
+                    int(bool(draft.get("price_negotiable"))), draft["seller_name"], draft["seller_phone"],
+                    draft["price"], self.commission_percent,
+                    LS.UNPAID if fee > 0 else LS.PENDING, ts, ts, fee if fee > 0 else None,
                 ),
             )
             listing_id = cur.lastrowid
@@ -656,19 +436,14 @@ class Repo:
             # Paid once, edited for free: only a listing still waiting for its fee stays unpaid.
             status = LS.UNPAID if self.fee_due(listing) else LS.PENDING
             await self.db.execute(
-                """UPDATE listings SET lang=?, city=?, tariff=?, end_date=?, kind=?, promo_code=?, tariff_days=?, freeze_days=?, start_date=?,
-                       paid_in_full=?, monthly_payment=?, payments_left=?, price=?, price_negotiable=?, description=?,
-                       screenshot_file_id=?, seller_name=?, seller_phone=?, commission_accepted_price=?, commission_percent=?,
-                       price_auto=?, payments_as_of=?, screenshots=?, ocr=?, status=?, reject_reason=NULL, published_at=NULL, sale_reported_at=NULL, updated_at=?,
-                       bonus_days=?, club=?, long_discount=1
+                """UPDATE listings SET lang=?, city=?, description=?, price=?, price_negotiable=?, seller_name=?,
+                       seller_phone=?, commission_accepted_price=?, commission_percent=?, status=?, reject_reason=NULL,
+                       published_at=NULL, sale_reported_at=NULL, updated_at=?
                    WHERE id=?""",
                 (
-                    lang, draft["city"], self._tariff(draft), self._end(draft), *self._kind_fields(draft), draft["price"],
-                    int(bool(draft.get("price_negotiable"))),
-                    draft.get("description") or "", self._shots(draft)[0],
-                    draft["seller_name"], draft.get("seller_phone") or "", draft["price"],
-                    self.percent_for(draft.get("kind")), *self._auto_fields(draft), *self._shots(draft)[1:],
-                    status, now_iso(), self._bonus(draft), self._club(draft), listing_id,
+                    lang, draft["city"], draft["description"], draft["price"],
+                    int(bool(draft.get("price_negotiable"))), draft["seller_name"], draft["seller_phone"],
+                    draft["price"], self.commission_percent, status, now_iso(), listing_id,
                 ),
             )
             await self._log(listing_id, seller_id, "edited", price=draft["price"])
@@ -1143,7 +918,7 @@ class Repo:
             price = await self.deal_price(listing, buyer_id)
             if not price:
                 raise RepoError("no_price")
-            percent = self.percent_for(listing["kind"])
+            percent = self.commission_percent
             commission = (price * percent + 50) // 100
             ts = now_iso()
             cur = await self.db.execute(
@@ -1197,7 +972,7 @@ class Repo:
             return await self._set_deal(deal, admin_id, DS.PAID, paid_at=now_iso())
 
     async def deal_done(self, deal_id: int, admin_id: int) -> dict[str, Any]:
-        """An admin closes a paid deal: the membership is re-registered, the seller is paid out, the listing is sold."""
+        """An admin closes a paid deal: the ticket is handed over, the seller is paid out, the listing is sold."""
         async with self.tx():
             deal = await self.get_deal(deal_id)
             if not deal:
@@ -1253,50 +1028,31 @@ class Repo:
     def is_sold_shown(self, listing: dict[str, Any] | None) -> bool:
         """Sold lately: buyers still see it in the catalog with the «Sold» badge (Bileto works), but cannot reach the seller."""
         return (bool(listing) and listing["status"] == LS.SOLD and not listing["deleted_at"]
-                and (listing["sale_reported_at"] or "") >= self._sold_since()
-                and (self.promo_enabled or listing["kind"] != LK.PROMO))
+                and (listing["sale_reported_at"] or "") >= self._sold_since())
 
-    async def catalog(self, city: str | None, limit: int, offset: int,
-                      today: date | None = None, club: str | None = None) -> tuple[list[dict[str, Any]], int]:
-        params: dict[str, Any] = {"st": LS.APPROVED, "today": (today or today_local()).isoformat(),
-                                  "sold": LS.SOLD, "since": self._sold_since()}
-        where = ("((status=:st AND end_date>=:today) OR (status=:sold AND sale_reported_at>=:since AND deleted_at IS NULL))"
-                 + self._kind_filter())
+    async def catalog(self, city: str | None, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+        params: dict[str, Any] = {"st": LS.APPROVED, "sold": LS.SOLD, "since": self._sold_since()}
+        where = "(status=:st OR (status=:sold AND sale_reported_at>=:since AND deleted_at IS NULL))"
         if city:
             where += " AND city=:city"
             params["city"] = city
-        if club:
-            where += " AND club=:club"
-            params["club"] = club
         total = await self._scalar(f"SELECT COUNT(*) FROM listings WHERE {where}", params)
         rows = await self._all(
             # Paid placements («✓ Checked») first, then the ones sold lately (buyers see deals happen here:
-            # at the very end nobody reached them), then the free ones. On sale: the cheapest first;
+            # at the very end nobody reached them), then the free ones. On sale: the newest first;
             # sold: the latest sale first.
             f"SELECT * FROM listings WHERE {where}"
             " ORDER BY CASE WHEN status=:sold THEN 1 WHEN fee_paid_at IS NULL THEN 2 ELSE 0 END,"
-            " CASE WHEN status=:sold THEN sale_reported_at END DESC, price ASC, published_at DESC, id DESC"
+            " CASE WHEN status=:sold THEN sale_reported_at END DESC, published_at DESC, id DESC"
             " LIMIT :lim OFFSET :off",
             {**params, "lim": limit, "off": offset},
         )
         return rows, total
 
-    def _kind_filter(self) -> str:
-        return "" if self.promo_enabled else f" AND kind != '{LK.PROMO}'"
-
-    async def catalog_clubs(self, today: date | None = None) -> list[tuple[str, int]]:
-        """Clubs with memberships on sale now and how many, in the order of ``CLUBS``."""
+    async def catalog_cities(self) -> list[tuple[str, int]]:
         rows = await self._all(
-            "SELECT club, COUNT(*) AS n FROM listings WHERE status=? AND end_date>=?" + self._kind_filter()
-            + " GROUP BY club", (LS.APPROVED, (today or today_local()).isoformat()))
-        counts = {r["club"]: r["n"] for r in rows}
-        return [(c, counts[c]) for c in CLUBS if counts.get(c)]
-
-    async def catalog_cities(self, today: date | None = None) -> list[tuple[str, int]]:
-        rows = await self._all(
-'SELECT city, COUNT(*) AS n FROM listings WHERE status=? AND end_date>=?' + self._kind_filter()
-            + " GROUP BY city ORDER BY n DESC, city",
-            (LS.APPROVED, (today or today_local()).isoformat()),
+            "SELECT city, COUNT(*) AS n FROM listings WHERE status=? GROUP BY city ORDER BY n DESC, city",
+            (LS.APPROVED,),
         )
         return [(r["city"], r["n"]) for r in rows]
 
@@ -1306,39 +1062,33 @@ class Repo:
     async def user_alerts(self, user_id: int) -> list[dict[str, Any]]:
         return await self._all("SELECT * FROM alerts WHERE user_id=? ORDER BY id", (user_id,))
 
-    async def save_alert(self, user_id: int, city: str, max_price: int | None, club: str = "") -> int:
-        """``city``, ``club``: '' for any; ``max_price``: None for any. The same club and city again only
-        change the price."""
+    async def save_alert(self, user_id: int, city: str, max_price: int | None) -> int:
+        """``city``: '' for any; ``max_price``: None for any. The same city again only changes the price."""
         async with self.tx():
-            row = await self._one("SELECT id FROM alerts WHERE user_id=? AND club=? AND city=?", (user_id, club, city))
+            row = await self._one("SELECT id FROM alerts WHERE user_id=? AND city=?", (user_id, city))
             if row:
                 await self.db.execute("UPDATE alerts SET max_price=? WHERE id=?", (max_price, row["id"]))
                 return row["id"]
             if await self._scalar("SELECT COUNT(*) FROM alerts WHERE user_id=?", (user_id,)) >= self.ALERTS_MAX:
                 raise RepoError("limit")
             cur = await self.db.execute(
-                "INSERT INTO alerts(user_id, club, city, max_price, created_at) VALUES (?,?,?,?,?)",
-                (user_id, club, city, max_price, now_iso()))
+                "INSERT INTO alerts(user_id, city, max_price, created_at) VALUES (?,?,?,?)",
+                (user_id, city, max_price, now_iso()))
             return cur.lastrowid
-
-    def take_lowered(self) -> list[int]:
-        """Listings in the catalog whose price came down since the last call (``reprice``): each is handed out once."""
-        ids, self.lowered = self.lowered, []
-        return ids
 
     async def delete_alert(self, alert_id: int, user_id: int) -> None:
         async with self.tx():
             await self.db.execute("DELETE FROM alerts WHERE id=? AND user_id=?", (alert_id, user_id))
 
     async def claim_alerts(self, listing_id: int) -> list[int]:
-        """The listing is in the catalog: who asked to hear about one like it (the club, the city, and the price
-        within their limit). Each buyer is returned once per listing, and never the seller."""
+        """The listing is in the catalog: who asked to hear about one like it (the city, and the price within
+        their limit). Each buyer is returned once per listing, and never the seller."""
         async with self.tx():
             if not self.is_available(await self.get_listing(listing_id)):
                 return []
             rows = await self._all(
                 """SELECT DISTINCT a.user_id FROM alerts a JOIN listings l ON l.id=?
-                    WHERE a.user_id != l.seller_id AND a.city IN ('', l.city) AND a.club IN ('', l.club)
+                    WHERE a.user_id != l.seller_id AND a.city IN ('', l.city)
                       AND (a.max_price IS NULL OR a.max_price >= l.price)
                       AND NOT EXISTS (SELECT 1 FROM alert_hits h WHERE h.user_id=a.user_id AND h.listing_id=l.id)
                     ORDER BY a.user_id""", (listing_id,))
@@ -1359,11 +1109,11 @@ class Repo:
             rows = await self._all("SELECT * FROM listings ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
         return rows, total
 
-    async def live_listings_by_seller(self, today: date | None = None) -> dict[int, list[int]]:
-        """Seller id -> ids of their memberships that buyers see or will see soon (published or in moderation)."""
+    async def live_listings_by_seller(self) -> dict[int, list[int]]:
+        """Seller id -> ids of their listings that buyers see or will see soon (published or in moderation)."""
         rows = await self._all(
-            "SELECT id, seller_id FROM listings WHERE status IN (?,?) AND kind=? AND end_date>=? ORDER BY seller_id, id",
-            (LS.APPROVED, LS.PENDING, LK.MEMBERSHIP, (today or today_local()).isoformat()),
+            "SELECT id, seller_id FROM listings WHERE status IN (?,?) ORDER BY seller_id, id",
+            (LS.APPROVED, LS.PENDING),
         )
         out: dict[int, list[int]] = {}
         for r in rows:
@@ -1373,7 +1123,7 @@ class Repo:
     async def count_status(self, status: str) -> int:
         return await self._scalar("SELECT COUNT(*) FROM listings WHERE status=?", (status,))
 
-    async def approve(self, listing_id: int, admin_id: int, clear_description: bool = False) -> dict[str, Any]:
+    async def approve(self, listing_id: int, admin_id: int) -> dict[str, Any]:
         async with self.tx():
             listing = await self.get_listing(listing_id)
             if not listing:
@@ -1382,11 +1132,10 @@ class Repo:
                 raise RepoError("bad_status")
             ts = now_iso()
             await self.db.execute(
-                f"""UPDATE listings SET status=?, reject_reason=NULL, published_at=?, updated_at=?
-                    {", description=''" if clear_description else ""} WHERE id=?""",
+                "UPDATE listings SET status=?, reject_reason=NULL, published_at=?, updated_at=? WHERE id=?",
                 (LS.APPROVED, ts, ts, listing_id),
             )
-            await self._log(listing_id, admin_id, "approved", cleared_description=clear_description)
+            await self._log(listing_id, admin_id, "approved")
             return await self.get_listing(listing_id)
 
     async def reject(self, listing_id: int, admin_id: int, reason: str) -> dict[str, Any]:
@@ -1437,13 +1186,10 @@ class Repo:
                 WHERE {due} ORDER BY l.id DESC LIMIT ? OFFSET ?""", (limit, offset)) if limit else []
         return rows, totals
 
-    async def stats(self, today: date | None = None) -> dict[str, int]:
-        t = (today or today_local()).isoformat()
+    async def stats(self) -> dict[str, int]:
         fees = await self._one("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total FROM fee_payments WHERE refunded_at IS NULL")
         return {
-            "active": await self._scalar(
-                "SELECT COUNT(*) FROM listings WHERE status=? AND end_date>=?", (LS.APPROVED, t)
-            ),
+            "active": await self.count_status(LS.APPROVED),
             "pending": await self.count_status(LS.PENDING),
             "unpaid": await self.count_status(LS.UNPAID),
             "sold": await self.count_status(LS.SOLD),
@@ -1533,62 +1279,3 @@ class Repo:
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                 (key, json.dumps(value, ensure_ascii=False), now_iso()),
             )
-
-    async def reprice(self, today: date | None = None) -> int:
-        """Every day: the automatic price lowered to what the days still left are worth. Listings in a deal
-        (reserved) keep their price. Listings made or edited since the discount grows with the months left
-        follow it; older ones keep 20%. Published ones that got cheaper are remembered for ``take_lowered``.
-        Returns how many prices changed."""
-        today = today or today_local()
-        rows = await self._all(
-            "SELECT * FROM listings WHERE status IN (?,?) AND kind=? AND end_date>=?",
-            (LS.PENDING, LS.APPROVED, LK.MEMBERSHIP, today.isoformat()),
-        )
-        changed = 0
-        for listing in rows:
-            async with self.tx():
-                listing = await self.get_listing(listing["id"])  # fresh: a deal may have started meanwhile
-                if listing["status"] not in (LS.PENDING, LS.APPROVED):
-                    continue
-                if not listing["price_auto"]:
-                    continue
-                a = advise(listing["end_date"], today, self.fit_prices, plan_days=listing["tariff_days"],
-                           # a listing made before the discount grew with the months left keeps its 20%
-                           discount=None if listing["long_discount"] else DISCOUNT_PERCENT)
-                if a and a.recommended != listing["price"]:
-                    await self.db.execute(
-                        "UPDATE listings SET price=?, commission_accepted_price=? WHERE id=?",
-                        (a.recommended, a.recommended, listing["id"]))
-                    await self._log(listing["id"], None, "repriced", old=listing["price"], new=a.recommended)
-                    changed += 1
-                    if listing["status"] == LS.APPROVED and a.recommended < listing["price"]:
-                        self.lowered.append(listing["id"])
-        return changed
-
-    async def set_fit_prices(self, prices: dict[int, int], admin_id: int | None = None) -> None:
-        clean = normalize_prices(prices)
-        async with self.tx():
-            await self.db.execute(
-                "INSERT INTO settings(key, value, updated_at) VALUES ('fit_prices',?,?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-                (json.dumps({str(k): v for k, v in clean.items()}), now_iso()),
-            )
-            await self._log(None, admin_id, "fit_prices", prices={str(k): v for k, v in clean.items()})
-        self.fit_prices = clean
-        await self.reprice()  # automatic prices follow 1Fit's
-
-    async def log_price_check(self, status: str, prices: dict[int, int] | None = None,
-                              full: dict[int, int] | None = None, error: str | None = None) -> None:
-        dump = lambda d: json.dumps({str(k): v for k, v in d.items()}) if d else None  # noqa: E731
-        async with self.tx():
-            await self.db.execute(
-                "INSERT INTO fit_price_checks(checked_at, status, prices, full, error) VALUES (?,?,?,?,?)",
-                (now_iso(), status, dump(prices), dump(full), error),
-            )
-
-    async def last_price_checks(self, limit: int = 5) -> list[dict[str, Any]]:
-        rows = await self._all("SELECT * FROM fit_price_checks ORDER BY id DESC LIMIT ?", (limit,))
-        for r in rows:
-            for k in ("prices", "full"):
-                r[k] = {int(d): v for d, v in json.loads(r[k]).items()} if r[k] else None
-        return rows

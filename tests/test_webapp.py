@@ -2,22 +2,23 @@
 import hashlib
 import hmac
 import json
+import re
 import time
-from datetime import timedelta
 from urllib.parse import urlencode
 
 import pytest
-from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
 from bileto.i18n import I18n
-from bileto.repo import LS, today_local
+from bileto.repo import LS
 from bileto.webapp.server import create_webapp
 
-from .harness import Harness, buttons_of, text_of, texts
+from .harness import Harness, buttons_of, texts
 
 SELLER, BUYER, STRANGER, ADMIN = 1, 2, 3, 900
-END = (today_local() + timedelta(days=200)).isoformat()
+DESC = "Концерт Севары Назархан, 25 декабря 19:00, партер, ряд 7, 2 билета рядом"
+TITLE = "Концерт Севары Назархан, 25 декабря 19:00, партер, ряд 7, 2…"  # lists show the start of the description
+PUBLIC = {"id", "city", "price", "description", "title", "price_negotiable", "verified", "sold"}
 
 
 def init_data(token: str, uid: int, *, age: int = 0, lang: str = "ru") -> str:
@@ -58,10 +59,8 @@ async def api(h):
 
 
 def draft(**over):
-    body = {"city": "tashkent", "tariff": "Безлимит 12 месяцев", "end_date": END, "price": "2 000 000",
-            "description": "Осталось 7 месяцев", "name": "Алишер", "phone": "+998 90 111 22 33",
-            "accepted_price": 2_000_000, "screenshot": None, "paid_in_full": True,
-            "kind": "membership", "tariff_days": 365, "accept": True}
+    body = {"description": DESC, "price": "2 000 000", "city": "tashkent",
+            "name": "Алишер", "phone": "+998 90 111 22 33", "accept": True}
     body.update(over)
     return body
 
@@ -110,12 +109,18 @@ async def test_bootstrap_language_and_switch(h, api):
 
 
 # ------------------------------------------------------------------ selling
-async def test_catalog_is_sorted_cheapest_first(h, api):
-    mid = await publish(h, api, price="2 000 000", accepted_price=2_000_000)
-    high = await publish(h, api, price="3 500 000", accepted_price=3_500_000)
-    low = await publish(h, api, price="1 500 000", accepted_price=1_500_000)
-    _, cat = await api.call("GET", "/api/catalog", BUYER)
-    assert [x["id"] for x in cat["items"]] == [low, mid, high]
+async def test_catalog_is_sorted_paid_then_sold_then_newest_first(h, api):
+    async def order():
+        return [x["id"] for x in (await api.call("GET", "/api/catalog", BUYER))[1]["items"]]
+
+    mid = await publish(h, api, price="2 000 000")
+    high = await publish(h, api, price="3 500 000")
+    low = await publish(h, api, price="1 500 000")
+    assert await order() == [low, high, mid]  # the newest first, whatever the price
+    await h.repo.mark_sold(mid, SELLER)
+    assert await order() == [mid, low, high]  # sold lately: above the free ones
+    await h.repo.pay_fee_manually(high, ADMIN, 30_000)
+    assert await order() == [high, mid, low]  # a paid placement: above everything
 
 
 async def test_negotiable_price_is_saved_and_shown(h, api):
@@ -157,18 +162,16 @@ async def test_create_listing_goes_to_moderation_and_notifies_admin(h, api):
 
 @pytest.mark.parametrize("over, code, field", [
     ({"city": "moscow"}, "bad_city", "city"),
-    ({"end_date": "2020-01-01"}, "bad_date_past", "end_date"),
-    ({"end_date": "31.05.2027"}, "bad_date_format", "end_date"),
-    ({"start_date": "2999-01-01"}, "bad_start_future", "start_date"),
-    ({"start_date": "01.01.2026"}, "bad_date_format", "start_date"),
-    ({"price": "100", "accepted_price": 100}, "bad_price", "price"),
+    ({"price": "100"}, "bad_price", "price"),
     ({"price": 2000000.5}, "bad_price", "price"),
-    ({"description": "пишите @alisher_fit"}, "bad_contacts", "description"),
+    ({"price": None}, "bad_price", "price"),
+    ({"description": "Концерт, пишите @alisher_tickets"}, "bad_contacts", "description"),
     ({"description": "x" * 501}, "bad_desc_long", "description"),
+    ({"description": "Концерт"}, "bad_desc_short", "description"),
+    ({"description": None}, "bad_desc_short", "description"),  # the description is the listing: required
     ({"name": ""}, "bad_name", "name"),
     ({"phone": "12"}, "bad_phone", "phone"),
     ({"phone": None}, "bad_phone", "phone"),  # buyers call the seller: the phone is required
-    ({"screenshot": {"file_id": "someone-elses", "sig": "0" * 32}}, "bad_photo", "screenshot"),
 ])
 async def test_create_listing_validation(h, api, over, code, field):
     status, data = await api.call("POST", "/api/listings", SELLER, draft(**over))
@@ -177,49 +180,27 @@ async def test_create_listing_validation(h, api, over, code, field):
     assert (await h.repo.seller_listings(SELLER, 10, 0))[1] == 0
 
 
-async def test_screenshot_upload_and_use(h, api):
-    form = FormData()
-    form.add_field("file", b"\x89PNG fake", filename="shot.png", content_type="image/png")
-    headers = {"Authorization": "tma " + init_data(api.token, SELLER)}
-    res = await api.client.post("/api/screenshot", data=form, headers=headers)
-    assert res.status == 200
-    shot = await res.json()
-    assert "только администратор" in h.texts_to(SELLER)  # the picture went to the seller's own chat
-    # The reference is bound to the uploader
-    status, data = await api.call("POST", "/api/listings", STRANGER, draft(screenshot=shot))
-    assert (status, data["error"]) == (400, "bad_photo")
-    status, data = await api.call("POST", "/api/listings", SELLER, draft(screenshot=shot))
-    assert status == 201
-    assert (await h.repo.get_listing(data["id"]))["screenshot_file_id"] == shot["file_id"]
-
-    form = FormData()
-    form.add_field("file", b"not a picture", filename="a.txt", content_type="text/plain")
-    res = await api.client.post("/api/screenshot", data=form, headers=headers)
-    assert res.status == 400
-
-
 # ------------------------------------------------------------------ catalog and contacts
 async def test_catalog_shows_only_public_fields(h, api):
     lid = await publish(h, api)
-    await publish(h, api, uid=STRANGER, city="samarkand", price="1500000", accepted_price=1_500_000)
+    await publish(h, api, uid=STRANGER, city="samarkand", price="1500000")
     status, cat = await api.call("GET", "/api/catalog", BUYER)
     assert status == 200 and cat["total"] == 2
     assert {c["code"]: c["count"] for c in cat["cities"]} == {"tashkent": 1, "samarkand": 1}
     for item in cat["items"]:
-        assert set(item) == {"id", "city", "tariff", "end_date", "start_date", "usage", "price", "price_negotiable",
-                             "description", "kind", "left",
-                             "month_cost", "tariff_days", "freeze_days", "bonus_days", "card_end_date", "sold", "club", "verified"}
-        # The 1Fit tariff is not asked any more: whatever an old app sends is not stored.
-        assert item["start_date"] is None and item["tariff_days"] is None
+        assert set(item) == PUBLIC
+        # A listing has no title of its own: the description as written, and its start for the lists.
+        assert (item["description"], item["title"]) == (DESC, TITLE)
+        assert (item["price_negotiable"], item["verified"], item["sold"]) == (False, False, False)
     _, only = await api.call("GET", "/api/catalog?city=samarkand", BUYER)
     assert [i["city"] for i in only["items"]] == ["samarkand"]
 
-    # The card itself carries the seller's contacts — a regular marketplace — but never the screenshot.
+    # The card itself carries the seller's contacts — a regular marketplace — and nothing else on top.
     status, card = await api.call("GET", f"/api/listings/{lid}", BUYER)
     assert status == 200 and card["own"] is False
     assert card["listing"]["seller"] == {"name": "Алишер", "phone": "+998901112233", "username": f"user{SELLER}",
                                          "user_id": SELLER}
-    assert "screenshot" not in json.dumps(card)
+    assert set(card["listing"]) == PUBLIC | {"seller"}
 
 
 # ------------------------------------------------------------------ my listings
@@ -400,201 +381,14 @@ async def test_chat_keeps_only_the_open_app_button(h):
     assert "Выберите действие в меню" not in h.texts_to(SELLER)
 
 
-async def test_start_date_shows_usage(h, api):
-    from datetime import timedelta
-
-    from bileto.repo import today_local
-    start = (today_local() - timedelta(days=165)).isoformat()
-    end = (today_local() + timedelta(days=200)).isoformat()
-    lid = await publish(h, api, start_date=start, end_date=end)
-    status, card = await api.call("GET", f"/api/listings/{lid}", BUYER)
-    assert status == 200
-    assert card["listing"]["start_date"] == start
-    assert card["listing"]["usage"] == {"used": 5, "total": 12, "unit": "m", "pct": 45}
-    _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-    assert boot["limits"]["start_max"] == today_local().isoformat()
-    assert {"app.usage", "app.usage_left", "app.unit.m", "app.unit.d", "app.f.start"} <= set(boot["texts"])
-
-
-async def test_installments_are_not_asked_or_shown(h, api):
-    """An installment is the seller's debt to the bank: the form does not ask, the listing does not show it."""
-    # an old app version still sends the answers: they are ignored, the price is the one typed
-    inst = await publish(h, api, paid_in_full=False, monthly_payment=500_000, payments_left="9")
-    stored = await h.repo.get_listing(inst)
-    assert (stored["paid_in_full"], stored["monthly_payment"], stored["payments_left"]) == (1, None, None)
-    assert stored["price"] == 2_000_000
-    plain = await publish(h, api, paid_in_full=None)  # and nothing sent is fine too
-    assert (await h.repo.get_listing(plain))["paid_in_full"] == 1
-    hidden = {"paid_in_full", "monthly_payment", "payments_left", "price_total"}
-    _, card = await api.call("GET", f"/api/listings/{inst}", BUYER)
-    assert card["listing"]["price"] == 2_000_000 and not hidden & set(card["listing"])
-    _, mine = await api.call("GET", f"/api/listings/{inst}", SELLER)
-    assert not hidden & set(mine["listing"])
-    _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-    assert not [k for k in boot["texts"] if "installment" in k or k.startswith("app.pay.full")]
-    assert "payments_left_max" not in boot["limits"]
-
-
-async def test_promo_code_listing(h, api):
-    status, data = await api.call("POST", "/api/listings", SELLER, draft(kind="gift"))
-    assert status == 400 and data["field"] == "kind"
-    promo = dict(kind="promo", promo_code="FIT-2026", tariff="Безлимит на 1 месяц", price="100 000",
-                 accepted_price=100_000, paid_in_full=None)
-    status, data = await api.call("POST", "/api/listings", SELLER, draft(**{**promo, "promo_code": "no spaces"}))
-    assert status == 400 and data["field"] == "promo_code"
-    lid = await publish(h, api, **promo)
-    stored = await h.repo.get_listing(lid)
-    assert (stored["kind"], stored["promo_code"], stored["paid_in_full"]) == ("promo", "FIT-2026", None)
-
-    # Buyers see that it is a promo code, never the code itself.
-    _, cat = await api.call("GET", "/api/catalog", BUYER)
-    assert cat["items"][0]["kind"] == "promo" and "FIT-2026" not in str(cat)
-    _, card = await api.call("GET", f"/api/listings/{lid}", BUYER)
-    assert "FIT-2026" not in str(card)
-    # The seller sees the code.
-    _, mine = await api.call("GET", "/api/my", SELLER)
-    assert mine["items"][0]["promo_code"] == "FIT-2026"
-    # What is sold cannot be changed by editing.
-    status, _ = await api.call("PUT", f"/api/listings/{lid}", SELLER, draft(**{**promo, "kind": "membership"}))
-    assert status == 200 and (await h.repo.get_listing(lid))["kind"] == "promo"
-    _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-    assert "app.kind.promo" in boot["texts"]
-    for key in ("any", "membership", "promo"):  # the sell page title and intro follow the choice
-        assert f"app.sell.title_{key}" in boot["texts"] and f"app.sell.intro_{key}" in boot["texts"]
-
-
-async def test_membership_shows_months_left_not_a_tariff(h, api):
-    lid = await publish(h, api, tariff="Безлимит 12 месяцев")
-    _, card = await api.call("GET", f"/api/listings/{lid}", BUYER)
-    assert card["listing"]["tariff"] == "" and card["listing"]["left"]["unit"] == "m"
-    status, data = await api.call("POST", "/api/listings", SELLER,
-                                  draft(kind="promo", promo_code="FIT-1", tariff="x", paid_in_full=None))
-    assert status == 400 and data["field"] == "tariff"
-    _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-    assert {"app.left", "app.left_title", "app.f.time_left"} <= set(boot["texts"])
-
-
-async def test_only_1fit_cities_are_offered(h, api):
-    _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-    assert boot["cities"] == ["tashkent", "samarkand", "bukhara", "andijan", "namangan", "fergana", "navoi"]
-    status, data = await api.call("POST", "/api/listings", SELLER, draft(city="nukus"))
-    assert status == 400 and data["field"] == "city"
-    # A listing made in Nukus before the change still shows and filters.
-    lid = await h.repo.create_listing(SELLER, "ru", {**repo_draft(), "city": "nukus"})
-    await h.repo.approve(lid, ADMIN)
-    status, cat = await api.call("GET", "/api/catalog?city=nukus", BUYER)
-    assert status == 200 and [i["id"] for i in cat["items"]] == [lid]
-
-
 def repo_draft():
-    return {"tariff": "", "end_date": END, "price": 2_000_000, "commission_accepted_price": 2_000_000,
-            "seller_name": "A", "seller_phone": "+998901112233", "paid_in_full": True, "kind": "membership", "tariff_days": 365}
-
-
-async def test_promo_codes_hidden_by_default(tmp_path):
-    """PROMO_ENABLED is off by default: no promo code to sell, none in the catalog, no «30%» in the texts."""
-    from bileto.config import Config
-    assert Config.__dataclass_fields__["promo_enabled"].default is False
-
-    h = await Harness(tmp_path / "hidden.db", promo=False).start()
-    try:
-        app = create_webapp(h.repo, I18n(), h.cfg, h.bot, h.dp["notifier"])
-        async with TestClient(TestServer(app)) as client:
-            api = Api(client, h.cfg.bot_token)
-            _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-            assert boot["vars"]["promo_enabled"] is False
-            assert "промокод" not in T(boot, "app.how.6")
-            promo = dict(kind="promo", promo_code="FIT-1", tariff="Безлимит на 1 месяц", price="100 000",
-                         accepted_price=100_000, paid_in_full=None, tariff_days=None)
-            status, err = await api.call("POST", "/api/listings", SELLER, draft(**promo))
-            assert (status, err["field"]) == (400, "kind")
-            # A promo code listed while selling them was on: hidden from the catalog and not for sale.
-            old = await h.repo.create_listing(SELLER, "ru", {**repo_draft(), **promo, "city": "tashkent", "tariff": "1 месяц",
-                                                             "price": 100_000, "commission_accepted_price": 100_000})
-            await h.repo.approve(old, ADMIN)
-            member = await publish(h, api)
-            _, cat = await api.call("GET", "/api/catalog", BUYER)
-            assert [i["id"] for i in cat["items"]] == [member]
-            status, _ = await api.call("GET", f"/api/listings/{old}", BUYER)
-            assert status == 404
-
-        # The bot goes straight to the city: no «membership or promo code?» question.
-        await h.send(SELLER, "/start")
-        await h.click(SELLER, "lang:ru")
-        first = texts(await h.send(SELLER, "➕ Продать абонемент"))
-        assert "Шаг 1/8" in first and "Абонемент какого клуба" in first and "Что вы продаёте" not in first and "промокод" not in first
-        assert "промокод" not in texts(await h.send(SELLER, "ℹ️ Как это работает"))
-    finally:
-        await h.stop()
+    return {"description": DESC, "city": "tashkent", "price": 2_000_000,
+            "seller_name": "A", "seller_phone": "+998901112233"}
 
 
 def T(boot, key):
     import re
     return re.sub(r"\{(\w+)\}", lambda m: str(boot["vars"].get(m.group(1), "")), boot["texts"][key])
-
-
-async def test_freeze_days_are_saved_and_shown(h, api):
-    status, err = await api.call("POST", "/api/listings", SELLER, draft(freeze_days=400))
-    assert (status, err["field"]) == (400, "freeze_days")
-    lid = await publish(h, api, freeze_days=20)
-    none = await publish(h, api)  # no freeze days: stored as 0
-    _, card = await api.call("GET", f"/api/listings/{lid}", BUYER)
-    assert card["listing"]["freeze_days"] == 20
-    assert (await h.repo.get_listing(none))["freeze_days"] == 0
-
-
-async def test_screenshot_is_required_and_seen_only_by_the_admin(tmp_path):
-    h = await Harness(tmp_path / "shot.db", screenshot_required=True).start()
-    try:
-        app = create_webapp(h.repo, I18n(), h.cfg, h.bot, h.dp["notifier"])
-        async with TestClient(TestServer(app)) as client:
-            api = Api(client, h.cfg.bot_token)
-            _, boot = await api.call("GET", "/api/bootstrap", SELLER)
-            assert boot["vars"]["shot_required"] is True
-            assert "только администратор" in boot["texts"]["app.sell.shot_hint_required"]
-            status, err = await api.call("POST", "/api/listings", SELLER, draft())
-            assert (status, err["error"], err["field"]) == (400, "screenshot_required", "screenshot")
-            form = FormData()
-            form.add_field("file", b"\x89PNG fake", filename="shot.png", content_type="image/png")
-            res = await client.post("/api/screenshot", data=form,
-                                    headers={"Authorization": "tma " + init_data(h.cfg.bot_token, SELLER)})
-            shot = await res.json()
-            status, made = await api.call("POST", "/api/listings", SELLER, draft(screenshot=shot))
-            assert status == 201
-            await h.repo.approve(made["id"], ADMIN)
-            _, card = await api.call("GET", f"/api/listings/{made['id']}", BUYER)
-            assert "screenshot" not in str(card) and shot["file_id"] not in str(card)  # never shown to buyers
-            # Editing keeps the attached screenshot.
-            status, _ = await api.call("PUT", f"/api/listings/{made['id']}", SELLER, draft(screenshot="keep"))
-            assert status == 200
-    finally:
-        await h.stop()
-
-
-async def test_bot_requires_the_screenshot(tmp_path):
-    from datetime import timedelta as td
-    from bileto.repo import today_local as tl
-    h = await Harness(tmp_path / "shot-bot.db", screenshot_required=True).start()
-    try:
-        await h.send(SELLER, "/start")
-        await h.click(SELLER, "lang:ru")
-        await h.send(SELLER, "➕ Продать абонемент")
-        await h.click(SELLER, "sl:kind:membership")
-        await h.click(SELLER, "sl:club:1fit")
-        await h.click(SELLER, "sl:city:tashkent")
-        await h.send(SELLER, (tl() + td(days=200)).strftime("%d.%m.%Y"))
-        await h.click(SELLER, "sl:freeze:no")
-        await h.click(SELLER, "sl:bonus:0")
-        await h.send(SELLER, "2 000 000")
-        calls = await h.click(SELLER, "sl:skip:")  # no description: on to the screenshot
-        ask = texts(calls)
-        assert "обязательно" in ask and "только администратор" in ask
-        assert not [b for c in calls for b in buttons_of(c) if "Пропустить" in b.text]  # no «Skip» here
-        assert "без него объявление не отправить" in texts(await h.send(SELLER, "нет скрина"))
-        assert "Скриншот добавлен (1/3)" in texts(await h.send(SELLER, photo=True))
-        assert "Как вас зовут" in texts(await h.click(SELLER, "sl:shotsdone:"))
-    finally:
-        await h.stop()
 
 
 async def test_buyers_reaching_the_seller_are_recorded_for_the_admin(h, api):
@@ -639,55 +433,29 @@ async def test_bot_card_view_is_recorded(h):
     assert await h.repo.contact_counts(lid) == {"buyers": 1, "reached": 0}
 
 
-# ------------------------------------------------------------------ clubs and documents
-async def test_other_club_listing_and_club_filter(h, api):
-    """A UFC Gym membership: no 1Fit tariff or installments, no suggested price; buyers filter by club."""
-    status, data = await api.call("POST", "/api/listings", SELLER, draft(
-        club="ufc", tariff_days=None, paid_in_full=None, bonus_days=30, price="3 000 000"))
-    assert status == 201, data
-    listing = await h.repo.get_listing(data["id"])
-    assert (listing["club"], listing["tariff_days"], listing["paid_in_full"], listing["bonus_days"]) == ("ufc", None, 1, 0)
-    await h.repo.approve(data["id"], ADMIN)
-    await publish(h, api)  # a 1Fit one
-    status, err = await api.call("POST", "/api/listings", SELLER, draft(club="gold"))
-    assert (status, err["error"]) == (400, "bad_club")
-    status, res = await api.call("POST", "/api/advice", SELLER, {"end_date": END, "club": "ufc", "tariff_days": 365})
-    assert res["advice"] is None  # 1Fit's prices say nothing about UFC Gym
-
-    status, cat = await api.call("GET", "/api/catalog", BUYER)
-    assert cat["total"] == 2 and {c["code"]: c["count"] for c in cat["clubs"]} == {"1fit": 1, "ufc": 1}
-    status, cat = await api.call("GET", "/api/catalog?club=ufc", BUYER)
-    assert cat["total"] == 1 and cat["club"] == "ufc" and cat["items"][0]["club"] == "ufc"
-    assert cat["items"][0]["month_cost"] is None  # no «cheaper than 1Fit» for another club
-    status, boot = await api.call("GET", "/api/bootstrap", BUYER)
-    assert [c["code"] for c in boot["vars"]["clubs"]] == ["1fit", "ozone", "embassy", "ufc"]
-    assert boot["vars"]["commission"] == h.cfg.commission_percent  # the percent next to the tick
-
-
-async def test_documents_and_logos_are_public(h, api):
+async def test_documents_are_public(h, api):
     res = await api.client.get("/offer?lang=ru")
     text = await res.text()
     assert res.status == 200 and "Публичная оферта" in text and "@s_sarvar" in text and "{{" not in text
     assert "ИНН:" not in text and "МФО:" not in text  # requisites not given: their lines are left out
     assert 'href="terms?lang=ru"' in text
     # the commission of a safe deal, at the rate from the settings; none on a direct sale
-    assert "комиссию — 10% от цены, по которой продан абонемент" in text and "напрямую, без Безопасной сделки, комиссия не взимается" in text
+    assert "комиссию — 10% от цены, по которой продан билет" in text and "напрямую, без Безопасной сделки, комиссия не взимается" in text
     res = await api.client.get("/terms?lang=uz")
     text = await res.text()
     assert res.status == 200 and "{{" not in text and "сотув нархининг 10%ини" in text
-    res = await api.client.get("/clubs/ufc.png")
-    assert res.status == 200 and res.content_type == "image/png"
-    res = await api.client.get("/clubs/1fit.svg")
-    assert res.status == 200 and res.content_type == "image/svg+xml"
+    # tickets, not the memberships the documents were first written for
+    for doc in ("offer", "terms"):
+        for lang in ("ru", "uz"):
+            page = await (await api.client.get(f"/{doc}?lang={lang}")).text()
+            assert not re.search("абонемент|1fit|клуб|скриншот|переоформ|расмийлаштир", page, re.I), (doc, lang)
 
 
 async def test_free_listing_paid_later_gets_the_badge_and_rises(h, api):
     """A listing placed for free is already in the catalog; the seller pays the operator, an admin presses
     «Payment received»: it stays published, gets «✓ Checked» and goes above the free ones."""
-    from tests.harness import texts
-
-    cheap = await publish(h, api, price="1 500 000", accepted_price=1_500_000)
-    dear = await publish(h, api, price="3 500 000", accepted_price=3_500_000)
+    dear = await publish(h, api, price="3 500 000")
+    cheap = await publish(h, api, price="1 500 000")  # placed later: the newest of the free ones comes first
     _, cat = await api.call("GET", "/api/catalog", BUYER)
     assert [(i["id"], i["verified"]) for i in cat["items"]] == [(cheap, False), (dear, False)]
 
@@ -707,33 +475,33 @@ async def test_free_listing_paid_later_gets_the_badge_and_rises(h, api):
     assert [(i["id"], i["verified"]) for i in cat["items"]] == [(dear, True), (cheap, False)]
     # once paid, the button is gone
     await h.click(ADMIN, f"ad:open:{dear}:0:")
-    assert not [b for b in buttons_of_last(h, ADMIN) if "получена" in b.text]
-
-
-def buttons_of_last(h, uid):
-    from tests.harness import buttons_of
-    return buttons_of(h.to(uid)[-1])
+    assert not [b for b in buttons_of(h.to(ADMIN)[-1]) if "получена" in b.text]
 
 
 # ------------------------------------------------------------------ alerts
 async def test_alerts_api(h, api):
     assert (await api.call("GET", "/api/alerts", BUYER))[1] == {"items": [], "max": 5}
-    status, data = await api.call("POST", "/api/alerts", BUYER, {"club": "1fit", "city": "tashkent", "max_price": "3 000 000"})
-    assert status == 200 and data["items"] == [{"id": 1, "club": "1fit", "city": "tashkent", "max_price": 3_000_000}]
-    _, data = await api.call("POST", "/api/alerts", BUYER, {"club": "1fit", "city": "tashkent", "max_price": None})
-    assert data["items"] == [{"id": 1, "club": "1fit", "city": "tashkent", "max_price": None}]  # the same one: only the price
-    status, data = await api.call("POST", "/api/alerts", BUYER, {"club": "gold"})
-    assert status == 400 and data["field"] == "club"
+    status, data = await api.call("POST", "/api/alerts", BUYER, {"city": "tashkent", "max_price": "3 000 000"})
+    assert status == 200 and data["items"] == [{"id": 1, "city": "tashkent", "max_price": 3_000_000}]
+    _, data = await api.call("POST", "/api/alerts", BUYER, {"city": "tashkent", "max_price": None})
+    assert data["items"] == [{"id": 1, "city": "tashkent", "max_price": None}]  # the same one: only the price
     status, data = await api.call("POST", "/api/alerts", BUYER, {"city": "moscow"})
     assert status == 400 and data["field"] == "city"
     status, data = await api.call("POST", "/api/alerts", BUYER, {"city": "", "max_price": "5"})
     assert status == 400 and data["field"] == "max_price"
 
     await api.call("POST", "/api/alerts", SELLER, {"city": ""})  # the seller's own listing is not news to them
-    await api.call("POST", "/api/alerts", STRANGER, {"club": "ozone", "city": "tashkent"})  # another club
+    await api.call("POST", "/api/alerts", STRANGER, {"city": "samarkand"})  # another city
+    assert [a["city"] for a in await h.repo.user_alerts(STRANGER)] == ["samarkand"]
     lid = await publish(h, api)
     assert await h.repo.claim_alerts(lid) == [BUYER]
 
     await api.call("DELETE", "/api/alerts/1", STRANGER)  # someone else's alert stays
     assert len((await api.call("GET", "/api/alerts", BUYER))[1]["items"]) == 1
     assert (await api.call("DELETE", "/api/alerts/1", BUYER))[1]["items"] == []
+
+    # no more than five for one buyer
+    for city in ("tashkent", "samarkand", "bukhara", "andijan", "namangan"):
+        assert (await api.call("POST", "/api/alerts", BUYER, {"city": city}))[0] == 200
+    status, data = await api.call("POST", "/api/alerts", BUYER, {"city": "fergana"})
+    assert (status, data["error"]) == (409, "limit") and "не больше 5 уведомлений" in data["message"]

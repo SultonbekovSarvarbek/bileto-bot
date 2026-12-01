@@ -1,1 +1,1 @@
-"""Bileto — Telegram marketplace for the remaining term of 1Fit memberships."""
+"""Bileto — a Telegram board where people resell tickets to concerts, shows and matches."""
