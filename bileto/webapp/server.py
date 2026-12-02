@@ -29,7 +29,7 @@ from ..config import Config
 from ..payme import Payme
 from ..money import fmt_money
 from ..i18n import CITIES, LANGS, I18n
-from ..repo import DS, LS, OS, SELLER, Repo, RepoError
+from ..repo import BUYER, DS, LS, OS, SELLER, Repo, RepoError
 from ..validators import (
     DESC_MAX,
     DESC_MIN,
@@ -102,7 +102,9 @@ def offer_view(ctx: Ctx, offer: dict[str, Any], listing: dict[str, Any], seller:
         "asking": listing["price"], "listing": public_view(listing),
         "waiting": Repo.waits_for(offer, side),
         "can": {"answer": key.startswith("answer"),                       # agree, another price, or no
-                "withdraw": key == "wait_buyer"},                         # the buyer takes the offer back
+                "withdraw": key == "wait_buyer",                          # the buyer takes the offer back
+                "again": side == BUYER and offer["status"] in (OS.DECLINED, OS.CLOSED)
+                         and Repo.is_available(listing)},                 # a no is not the end: another price
     }
     if key == "agreed_buyer":
         view["seller"] = seller_view(listing, seller)
